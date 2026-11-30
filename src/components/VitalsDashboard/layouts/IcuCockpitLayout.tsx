@@ -440,13 +440,14 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
                 stroke="#10b981" 
                 strokeWidth="2" 
                 strokeDasharray="4 3"
-                markerEnd="url(#arrow-emerald)"
               />
               <circle cx="25" cy="45" r="3.5" fill="#10b981" />
+              {/* Prominent Glowing Arrowhead */}
+              <polygon points="480,190 462,176 474,168" fill="#10b981" />
               <circle cx="480" cy="190" r="10" fill="none" stroke="#10b981" strokeWidth="1.5" opacity="0.6" className="animate-ping" />
               <circle cx="480" cy="190" r="4.5" fill="#050811" stroke="#10b981" strokeWidth="2" />
-              <text x="180" y="38" fill="#10b981" fontSize="11" fontFamily="monospace" fontWeight="bold" letterSpacing="0.05em">
-                ➔ CROSSE AORTIQUE (Éjection Systolique)
+              <text x="180" y="36" fill="#10b981" fontSize="11" fontFamily="monospace" fontWeight="bold" letterSpacing="0.05em">
+                ➔ FLÈCHE : CROSSE AORTIQUE (Éjection Systolique)
               </text>
             </g>
 
@@ -458,13 +459,14 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
                 stroke="#06b6d4" 
                 strokeWidth="2" 
                 strokeDasharray="4 3"
-                markerEnd="url(#arrow-cyan)"
               />
               <circle cx="975" cy="45" r="3.5" fill="#06b6d4" />
+              {/* Prominent Glowing Arrowhead */}
+              <polygon points="540,210 558,196 546,188" fill="#06b6d4" />
               <circle cx="540" cy="210" r="10" fill="none" stroke="#06b6d4" strokeWidth="1.5" opacity="0.6" className="animate-ping" />
               <circle cx="540" cy="210" r="4.5" fill="#050811" stroke="#06b6d4" strokeWidth="2" />
-              <text x="820" y="38" fill="#06b6d4" fontSize="11" fontFamily="monospace" fontWeight="bold" textAnchor="end" letterSpacing="0.05em">
-                TRONC PULMONAIRE (Hématose) ➔
+              <text x="820" y="36" fill="#06b6d4" fontSize="11" fontFamily="monospace" fontWeight="bold" textAnchor="end" letterSpacing="0.05em">
+                TRONC PULMONAIRE (Hématose) : FLÈCHE ➔
               </text>
             </g>
 
@@ -476,13 +478,14 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
                 stroke="#38bdf8" 
                 strokeWidth="2" 
                 strokeDasharray="4 3"
-                markerEnd="url(#arrow-sky)"
               />
               <circle cx="25" cy="450" r="3.5" fill="#38bdf8" />
+              {/* Prominent Glowing Arrowhead */}
+              <polygon points="465,330 450,344 458,352" fill="#38bdf8" />
               <circle cx="465" cy="330" r="10" fill="none" stroke="#38bdf8" strokeWidth="1.5" opacity="0.6" className="animate-ping" />
               <circle cx="465" cy="330" r="4.5" fill="#050811" stroke="#38bdf8" strokeWidth="2" />
-              <text x="180" y="442" fill="#38bdf8" fontSize="11" fontFamily="monospace" fontWeight="bold" letterSpacing="0.05em">
-                ➔ VENTRICULE GAUCHE (Myocarde Pompe)
+              <text x="180" y="438" fill="#38bdf8" fontSize="11" fontFamily="monospace" fontWeight="bold" letterSpacing="0.05em">
+                ➔ FLÈCHE : VENTRICULE GAUCHE (Myocarde Pompe)
               </text>
             </g>
 
@@ -494,13 +497,14 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
                 stroke="#f43f5e" 
                 strokeWidth="2" 
                 strokeDasharray="4 3"
-                markerEnd="url(#arrow-rose)"
               />
               <circle cx="975" cy="450" r="3.5" fill="#f43f5e" />
+              {/* Prominent Glowing Arrowhead */}
+              <polygon points="545,370 560,356 552,348" fill="#f43f5e" />
               <circle cx="545" cy="370" r="10" fill="none" stroke="#f43f5e" strokeWidth="1.5" opacity="0.6" className="animate-ping" />
               <circle cx="545" cy="370" r="4.5" fill="#050811" stroke="#f43f5e" strokeWidth="2" />
-              <text x="820" y="442" fill="#f43f5e" fontSize="11" fontFamily="monospace" fontWeight="bold" textAnchor="end" letterSpacing="0.05em">
-                APEX CARDIAQUE (Pointe du Cœur) ➔
+              <text x="820" y="438" fill="#f43f5e" fontSize="11" fontFamily="monospace" fontWeight="bold" textAnchor="end" letterSpacing="0.05em">
+                APEX CARDIAQUE (Pointe du Cœur) : FLÈCHE ➔
               </text>
             </g>
           </svg>
