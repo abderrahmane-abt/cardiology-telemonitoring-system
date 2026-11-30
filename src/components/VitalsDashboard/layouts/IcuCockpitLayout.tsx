@@ -4,7 +4,6 @@ import {
   Wind, 
   Droplets, 
   ShieldAlert, 
-  Bell, 
   Sliders, 
   ChevronDown, 
   ChevronUp, 
@@ -45,7 +44,7 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
   const spo2 = vitals.finger && typeof vitals.spo2 === 'number' && vitals.spo2 > 0 ? vitals.spo2 : 98;
   const resp = vitals.resp;
   const motion = vitals.motion;
-  const isFall = vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' || motion >= 2.5;
+  const isFall = vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' || motion >= 2.5 || isAlarmActive;
 
   // Simulation Drawer: Closed by default for clean physical hardware demonstrations
   const [showSimDrawer, setShowSimDrawer] = useState(false);
@@ -374,54 +373,6 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
           </div>
         </div>
 
-      </div>
-
-      {/* Dedicated Emergency & Fall Control Station (TEST ALERTE) */}
-      <div className={`p-6 rounded-3xl border transition-all duration-300 shadow-2xl ${
-        isAlarmActive || isFall
-          ? 'bg-rose-950/50 border-rose-500 shadow-rose-950/80' 
-          : 'bg-[#050811] border-slate-800'
-      }`}>
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          
-          {/* Left Info: Algorithm & Protocol details */}
-          <div className="space-y-2">
-            <div className="flex items-center space-x-2 text-xs font-bold font-mono">
-              <span className={`w-2.5 h-2.5 rounded-full ${isFall || isAlarmActive ? 'bg-rose-500 animate-ping' : 'bg-emerald-400'}`} />
-              <span className={isFall || isAlarmActive ? 'text-rose-400' : 'text-emerald-400'}>
-                {isFall || isAlarmActive
-                  ? 'PROTOCOLE D\'URGENCE ACTIF • CHUTE OU SYNCOPE DÉTECTÉE' 
-                  : 'ALGORITHME DE DÉTECTION DE CHUTE & SYNCOPE ARMÉ'}
-              </span>
-            </div>
-            <h3 className="text-base sm:text-lg font-black text-white tracking-wide">
-              Centrale d'Alerte Médicale & Protocole de Détection Automatique
-            </h3>
-            <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">
-              En cas de chute (accélération &gt; 2.5g suivie de 1.5s d'immobilité) ou d'effondrement du pouls, 
-              le système déclenche instantanément une alarme sonore de sécurité de 15s et alerte le SAMU (141) ainsi que le cardiologue référent Dr. Radi.
-            </p>
-          </div>
-
-          {/* Right Action: PROMINENT TEST ALERTE BUTTON */}
-          <div className="flex flex-col sm:flex-row items-center gap-3 shrink-0">
-            <button
-              onClick={() => {
-                medicalAudio.playUiClick();
-                onTriggerEmergencyAlert('Déclenchement manuel du Test Alerte d\'urgence depuis le panneau principal');
-              }}
-              className={`w-full sm:w-auto px-6 py-4 rounded-2xl text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all duration-200 cursor-pointer shadow-xl flex items-center justify-center space-x-3 active:scale-95 ${
-                isAlarmActive || isFall
-                  ? 'bg-rose-600 text-white animate-bounce shadow-rose-600/50' 
-                  : 'bg-gradient-to-r from-rose-600 via-rose-500 to-rose-600 hover:from-rose-500 hover:to-rose-400 text-white shadow-rose-600/30'
-              }`}
-            >
-              <Bell className="w-5 h-5 animate-bounce" />
-              <span>TEST ALERTE D'URGENCE</span>
-            </button>
-          </div>
-
-        </div>
       </div>
 
       {/* Collapsed Simulation Console Drawer (Optional test bench) */}
