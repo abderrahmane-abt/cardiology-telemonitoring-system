@@ -15,6 +15,7 @@ interface VitalsDashboardProps {
   onUpdateResp: (val: number) => void;
   onUpdateMotion: (val: number) => void;
   onUpdateFinger: (val: boolean) => void;
+  onUpdateSpo2?: (val: number) => void;
   onTriggerEmergencyAlert: (reason: string) => void;
 }
 
@@ -27,6 +28,7 @@ export const VitalsDashboard: React.FC<VitalsDashboardProps> = ({
   onUpdateResp,
   onUpdateMotion,
   onUpdateFinger,
+  onUpdateSpo2,
   onTriggerEmergencyAlert
 }) => {
   return (
@@ -56,7 +58,7 @@ export const VitalsDashboard: React.FC<VitalsDashboardProps> = ({
         </div>
       )}
 
-      {/* ICU Cockpit Layout (Hospital Critical Care Cockpit - Theme 4) */}
+      {/* ICU Cockpit Layout (The 4 Hero Vitals & Fall/Alert Station) */}
       <IcuCockpitLayout
         vitals={vitals}
         patient={patient}
@@ -66,6 +68,7 @@ export const VitalsDashboard: React.FC<VitalsDashboardProps> = ({
         onUpdateResp={onUpdateResp}
         onUpdateMotion={onUpdateMotion}
         onUpdateFinger={onUpdateFinger}
+        onUpdateSpo2={onUpdateSpo2}
         onTriggerEmergencyAlert={onTriggerEmergencyAlert}
       />
     </div>

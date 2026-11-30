@@ -270,6 +270,7 @@ export const App: React.FC = () => {
               onUpdateResp={setResp}
               onUpdateMotion={setMotion}
               onUpdateFinger={setFinger}
+              onUpdateSpo2={setSpo2}
               onTriggerEmergencyAlert={triggerEmergencyAlert}
             />
           )}

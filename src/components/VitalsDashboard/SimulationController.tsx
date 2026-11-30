@@ -14,6 +14,8 @@ interface SimulationControllerProps {
   setFinger: (val: boolean) => void;
   status: VitalStatus;
   triggerEmergencyAlert: (reason: string) => void;
+  spo2?: number;
+  setSpo2?: (val: number) => void;
 }
 
 export const SimulationController: React.FC<SimulationControllerProps> = ({
@@ -26,7 +28,9 @@ export const SimulationController: React.FC<SimulationControllerProps> = ({
   finger,
   setFinger,
   status,
-  triggerEmergencyAlert
+  triggerEmergencyAlert,
+  spo2 = 98,
+  setSpo2
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -34,6 +38,7 @@ export const SimulationController: React.FC<SimulationControllerProps> = ({
   const currentJsonFrame = {
     bpm: finger ? bpm : 0,
     resp,
+    spo2,
     finger,
     motion: Number(motion.toFixed(2)),
     fallAlert: status === 'CHUTE_DETECTEE' || status === 'MALAISE_IMMINENT',
@@ -54,13 +59,15 @@ export const SimulationController: React.FC<SimulationControllerProps> = ({
     newResp: number,
     newMotion: number,
     hasFinger: boolean,
-    isFall: boolean = false
+    isFall: boolean = false,
+    newSpo2: number = 98
   ) => {
     medicalAudio.playUiClick();
     setBpm(newBpm);
     setResp(newResp);
     setMotion(newMotion);
     setFinger(hasFinger);
+    if (setSpo2) setSpo2(newSpo2);
     if (isFall) {
       triggerEmergencyAlert('Chute brutale détectée (Accélération > 2.5g) avec bradycardie réactionnelle');
     }
@@ -207,6 +214,30 @@ export const SimulationController: React.FC<SimulationControllerProps> = ({
               <span>38 (Tachypnée aiguë)</span>
             </div>
           </div>
+
+          {/* SpO2 Slider */}
+          {setSpo2 && (
+            <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300 font-medium">Saturation en Oxygène (SpO2)</span>
+                <span className="font-mono text-sky-400 font-bold">{spo2} %</span>
+              </div>
+              <input
+                type="range"
+                min={70}
+                max={100}
+                value={spo2}
+                disabled={!finger}
+                onChange={(e) => setSpo2(Number(e.target.value))}
+                className="w-full accent-sky-500 bg-slate-800 h-2 rounded-lg cursor-pointer disabled:opacity-30"
+              />
+              <div className="flex justify-between text-[10px] text-slate-500 font-mono">
+                <span className="text-rose-400">70% (Hypoxie sévère)</span>
+                <span>90-94% (Hypoxémie)</span>
+                <span className="text-sky-400">95-100% (Normale)</span>
+              </div>
+            </div>
+          )}
 
           {/* Motion Slider */}
           <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800">

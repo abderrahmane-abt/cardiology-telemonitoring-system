@@ -1,19 +1,19 @@
 import React, { useState } from 'react';
 import { 
-  Heart, 
+  HeartPulse, 
+  Wind, 
+  Droplets, 
+  ShieldAlert, 
+  Bell, 
   Sliders, 
   ChevronDown, 
   ChevronUp, 
   Radio, 
-  AlertTriangle, 
-  CheckCircle2 
+  Activity,
+  Flame
 } from 'lucide-react';
 import type { VitalSigns, PatientProfile } from '../../../types/medical';
-import { Heart3DCanvas } from '../Heart3DCanvas';
-import { OledDisplaySimulator } from '../OledDisplaySimulator';
-import { OscilloscopeCanvas } from '../OscilloscopeCanvas';
 import { SimulationController } from '../SimulationController';
-import { AnatomyPulseWidget } from '../AnatomyPulseWidget';
 import { medicalAudio } from '../../../utils/audio';
 
 interface IcuCockpitLayoutProps {
@@ -25,395 +25,406 @@ interface IcuCockpitLayoutProps {
   onUpdateResp: (resp: number) => void;
   onUpdateMotion: (motion: number) => void;
   onUpdateFinger: (finger: boolean) => void;
+  onUpdateSpo2?: (spo2: number) => void;
   onTriggerEmergencyAlert: (reason: string) => void;
 }
 
 export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
   vitals,
   patient,
-  soundEnabled,
+  soundEnabled: _soundEnabled,
   isAlarmActive,
   onUpdateBpm,
   onUpdateResp,
   onUpdateMotion,
   onUpdateFinger,
+  onUpdateSpo2,
   onTriggerEmergencyAlert
 }) => {
   const bpm = vitals.finger && vitals.bpm > 0 ? vitals.bpm : 0;
-  const strokeVolume = 70; // mL standard ejection fraction
-  const cardiacOutput = bpm > 0 ? ((bpm * strokeVolume) / 1000).toFixed(1) : '0.0';
+  const spo2 = vitals.finger && typeof vitals.spo2 === 'number' && vitals.spo2 > 0 ? vitals.spo2 : 98;
+  const resp = vitals.resp;
+  const motion = vitals.motion;
+  const isFall = vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' || motion >= 2.5;
 
-  // Simulation Console Drawer: CLOSED by default for real clinical & hardware demonstration
+  // Simulation Drawer: Closed by default for clean physical hardware demonstrations
   const [showSimDrawer, setShowSimDrawer] = useState(false);
+
+  // Helper for circular gauge SVG stroke
+  const getStrokeDash = (pct: number, radius: number = 24) => {
+    const circ = 2 * Math.PI * radius;
+    const clamped = Math.min(100, Math.max(0, pct));
+    return {
+      strokeDasharray: circ,
+      strokeDashoffset: circ - (clamped / 100) * circ
+    };
+  };
+
+  // Percentage calculations for gauges
+  const bpmPct = Math.min(100, Math.max(0, ((bpm - 40) / (160 - 40)) * 100));
+  const respPct = Math.min(100, Math.max(0, ((resp - 8) / (32 - 8)) * 100));
+  const spo2Pct = Math.min(100, Math.max(0, ((spo2 - 70) / (100 - 70)) * 100));
+  const motionPct = Math.min(100, Math.max(0, ((motion - 0.5) / (3.5 - 0.5)) * 100));
 
   return (
     <div className="w-full space-y-8 animate-fadeIn font-mono text-slate-100">
+
+      {/* Top Clinical Context Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-800/80 gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-white">
+              Surveillance Biomédicale en Temps Réel • Signes Vitaux
+            </h2>
+            <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-400 border border-emerald-500/40 font-bold">
+              ESP32 & Capteurs Actifs
+            </span>
+          </div>
+          <p className="text-xs text-slate-400 font-sans">
+            Acquisition continue via MAX30102 (Pouls & SpO2) et MPU6050 (Respiration & Détection de Chute).
+          </p>
+        </div>
+
+        {/* Patient Pill */}
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 w-fit">
+          <span className="font-bold text-white">{patient.prenom} {patient.nom}</span>
+          <span className="text-slate-500">•</span>
+          <span>{patient.age} ans</span>
+          <span className="text-slate-500">•</span>
+          <span className="text-pink-400 font-bold">{patient.semainesAmenorrhee ?? 26} SA</span>
+          <span className="text-slate-500">•</span>
+          <span className="text-rose-400 font-bold">{patient.groupeSanguin}</span>
+        </div>
+      </div>
       
-      {/* Row 1: 4 High-Density ICU Vitals Tiles with Generous Breathing Room */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+      {/* 4 Core Hero Vitals Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         
-        {/* Tile 1: FC (BPM) */}
-        <div className="bg-[#070b16]/90 border border-emerald-500/30 rounded-2xl p-5 shadow-xl hover:border-emerald-500/50 transition-all duration-300 relative overflow-hidden group">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-400 opacity-60" />
-          <div className="flex items-center justify-between text-xs text-emerald-400">
-            <span className="font-bold tracking-wider">FRÉQUENCE CARDIAQUE (POULS)</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30 text-emerald-400 font-bold">MAX30102</span>
-          </div>
-          <div className="flex items-baseline gap-2.5 my-2">
-            <span className="text-5xl font-black text-emerald-400 font-mono tracking-tight">
-              {vitals.finger ? bpm : '--'}
+        {/* Card 1: FRÉQUENCE CARDIAQUE (BPM) */}
+        <div 
+          onMouseEnter={() => medicalAudio.playUiClick()}
+          className="bg-[#070b16]/95 border border-emerald-500/30 hover:border-emerald-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5"
+        >
+          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 to-teal-400 opacity-80" />
+          
+          <div className="flex items-center justify-between text-xs mb-3">
+            <div className="flex items-center space-x-2 text-emerald-400 font-bold">
+              <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                <HeartPulse className="w-5 h-5 text-emerald-400 animate-pulse" />
+              </div>
+              <span className="tracking-wider">FRÉQUENCE CARDIAQUE</span>
+            </div>
+            <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-400 font-bold">
+              MAX30102
             </span>
-            <span className="text-xs text-slate-400 font-semibold">BPM</span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-2 flex justify-between border-t border-slate-800/80 pt-2">
-            <span>Cible : 60-100</span>
-            <span className={`font-bold ${vitals.finger ? 'text-emerald-400' : 'text-slate-500'}`}>
-              {vitals.finger ? 'Rythme Sinusal' : 'En attente doigt'}
-            </span>
-          </div>
-        </div>
 
-        {/* Tile 2: FR (CPM) */}
-        <div className="bg-[#070b16]/90 border border-cyan-500/30 rounded-2xl p-5 shadow-xl hover:border-cyan-500/50 transition-all duration-300 relative overflow-hidden group">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 to-sky-400 opacity-60" />
-          <div className="flex items-center justify-between text-xs text-cyan-400">
-            <span className="font-bold tracking-wider">FRÉQUENCE RESPIRATOIRE</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-950/60 border border-cyan-500/30 text-cyan-400 font-bold">MPU6050</span>
-          </div>
-          <div className="flex items-baseline gap-2.5 my-2">
-            <span className="text-5xl font-black text-cyan-400 font-mono tracking-tight">
-              {vitals.resp}
-            </span>
-            <span className="text-xs text-slate-400 font-semibold">CPM</span>
-          </div>
-          <div className="text-[11px] text-slate-400 mt-2 flex justify-between border-t border-slate-800/80 pt-2">
-            <span>Cible : 12-20</span>
-            <span className="text-cyan-400 font-bold">Eupnée Régulière</span>
-          </div>
-        </div>
+          <div className="flex items-center justify-between my-4">
+            <div className="flex items-baseline gap-2">
+              <span className="text-5xl xl:text-6xl font-black text-emerald-400 font-mono tracking-tight">
+                {vitals.finger ? bpm : '--'}
+              </span>
+              <span className="text-xs font-bold text-slate-400">BPM</span>
+            </div>
 
-        {/* Tile 3: MPU6050 Motion / Shock */}
-        <div className="bg-[#070b16]/90 border border-amber-500/30 rounded-2xl p-5 shadow-xl hover:border-amber-500/50 transition-all duration-300 relative overflow-hidden group">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 to-yellow-400 opacity-60" />
-          <div className="flex items-center justify-between text-xs text-amber-400">
-            <span className="font-bold tracking-wider">ACCÉLÉROMÈTRE / CHOC</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950/60 border border-amber-500/30 text-amber-400 font-bold">6-DOF</span>
+            {/* Circular Gauge */}
+            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
+              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
+                <circle
+                  cx="30"
+                  cy="30"
+                  r="24"
+                  stroke="#10b981"
+                  strokeWidth="4.5"
+                  strokeDasharray={getStrokeDash(bpmPct).strokeDasharray}
+                  strokeDashoffset={getStrokeDash(bpmPct).strokeDashoffset}
+                  strokeLinecap="round"
+                  fill="transparent"
+                  className="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <Activity className="w-5 h-5 text-emerald-400 absolute animate-pulse" />
+            </div>
           </div>
-          <div className="flex items-baseline gap-2.5 my-2">
-            <span className="text-5xl font-black text-amber-400 font-mono tracking-tight">
-              {vitals.motion.toFixed(2)}
-            </span>
-            <span className="text-xs text-slate-400 font-semibold">g</span>
-          </div>
-          <div className="text-[11px] text-slate-400 mt-2 flex justify-between border-t border-slate-800/80 pt-2">
-            <span>Seuil critique &gt; 2.5g</span>
-            <span className="text-amber-400 font-bold">Repos : 1.0g</span>
-          </div>
-        </div>
 
-        {/* Tile 4: Syncope / Malaise Algorithm Status */}
-        <div className={`bg-[#070b16]/90 border rounded-2xl p-5 shadow-xl transition-all duration-300 relative overflow-hidden group ${
-          vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' || vitals.status === 'MALAISE_IMMINENT'
-            ? 'border-rose-500 animate-pulse bg-rose-950/40' 
-            : 'border-indigo-500/30 hover:border-indigo-500/50'
-        }`}>
-          <div className={`absolute top-0 left-0 right-0 h-1 ${
-            vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' || vitals.status === 'MALAISE_IMMINENT'
-              ? 'bg-rose-500'
-              : 'bg-gradient-to-r from-indigo-500 to-purple-400 opacity-60'
-          }`} />
-          <div className="flex items-center justify-between text-xs text-indigo-400">
-            <span className="font-bold tracking-wider">DÉTECTION SYNCOPE VAGALE</span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-950/60 border border-indigo-500/30 text-indigo-300 font-bold">ALGORITHME</span>
-          </div>
-          <div className="flex items-baseline gap-2.5 my-2">
-            <span className={`text-2xl sm:text-3xl font-black font-mono tracking-tight ${
-              vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' 
-                ? 'text-rose-500' 
-                : vitals.status === 'MALAISE_IMMINENT'
-                ? 'text-rose-400'
-                : 'text-indigo-300'
+          <div className="text-[11px] text-slate-400 flex justify-between border-t border-slate-800/80 pt-3">
+            <span>Cible : 60-100 BPM</span>
+            <span className={`font-bold flex items-center gap-1 ${
+              !vitals.finger 
+                ? 'text-slate-500' 
+                : bpm > 100 
+                ? 'text-rose-400' 
+                : bpm < 60 
+                ? 'text-amber-400' 
+                : 'text-emerald-400'
             }`}>
-              {vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' 
-                ? 'ALERTE CHUTE' 
-                : vitals.status === 'MALAISE_IMMINENT'
-                ? 'MALAISE IMMINENT'
-                : 'SÉCURISÉ'}
+              {bpm > 100 && <Flame className="w-3.5 h-3.5" />}
+              {!vitals.finger 
+                ? 'En attente doigt' 
+                : bpm > 100 
+                ? 'Tachycardie' 
+                : bpm < 60 
+                ? 'Bradycardie' 
+                : 'Rythme Sinusal'}
             </span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-2 flex justify-between border-t border-slate-800/80 pt-2">
-            <span>Délai d'intervention</span>
-            <span className="text-indigo-400 font-bold">15s sécurité SAMU</span>
+        </div>
+
+        {/* Card 2: SATURATION EN OXYGÈNE (SpO2) */}
+        <div 
+          onMouseEnter={() => medicalAudio.playUiClick()}
+          className="bg-[#070b16]/95 border border-sky-500/30 hover:border-sky-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5"
+        >
+          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-sky-500 to-blue-400 opacity-80" />
+          
+          <div className="flex items-center justify-between text-xs mb-3">
+            <div className="flex items-center space-x-2 text-sky-400 font-bold">
+              <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-500/30">
+                <Droplets className="w-5 h-5 text-sky-400 animate-pulse" />
+              </div>
+              <span className="tracking-wider">OXYMÉTRIE (SpO2)</span>
+            </div>
+            <span className="text-[10px] px-2 py-0.5 rounded bg-sky-950/80 border border-sky-500/40 text-sky-400 font-bold">
+              MAX30102 IR
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between my-4">
+            <div className="flex items-baseline gap-2">
+              <span className="text-5xl xl:text-6xl font-black text-sky-400 font-mono tracking-tight">
+                {vitals.finger ? spo2 : '--'}
+              </span>
+              <span className="text-xs font-bold text-slate-400">%</span>
+            </div>
+
+            {/* Circular Gauge */}
+            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
+              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
+                <circle
+                  cx="30"
+                  cy="30"
+                  r="24"
+                  stroke="#0284c7"
+                  strokeWidth="4.5"
+                  strokeDasharray={getStrokeDash(spo2Pct).strokeDasharray}
+                  strokeDashoffset={getStrokeDash(spo2Pct).strokeDashoffset}
+                  strokeLinecap="round"
+                  fill="transparent"
+                  className="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <Droplets className="w-5 h-5 text-sky-400 absolute" />
+            </div>
+          </div>
+
+          <div className="text-[11px] text-slate-400 flex justify-between border-t border-slate-800/80 pt-3">
+            <span>Cible : &ge; 95 %</span>
+            <span className={`font-bold ${
+              !vitals.finger 
+                ? 'text-slate-500' 
+                : spo2 < 90 
+                ? 'text-rose-400 font-extrabold animate-pulse' 
+                : spo2 < 95 
+                ? 'text-amber-400' 
+                : 'text-sky-400'
+            }`}>
+              {!vitals.finger 
+                ? 'En attente doigt' 
+                : spo2 < 90 
+                ? 'Hypoxie Sévère' 
+                : spo2 < 95 
+                ? 'Hypoxémie Modérée' 
+                : 'Saturation Optimale'}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: FRÉQUENCE RESPIRATOIRE (CPM) */}
+        <div 
+          onMouseEnter={() => medicalAudio.playUiClick()}
+          className="bg-[#070b16]/95 border border-cyan-500/30 hover:border-cyan-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5"
+        >
+          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 to-teal-400 opacity-80" />
+          
+          <div className="flex items-center justify-between text-xs mb-3">
+            <div className="flex items-center space-x-2 text-cyan-400 font-bold">
+              <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30">
+                <Wind className="w-5 h-5 text-cyan-400 animate-pulse" />
+              </div>
+              <span className="tracking-wider">RESPIRATION (FR)</span>
+            </div>
+            <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/40 text-cyan-400 font-bold">
+              MPU6050
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between my-4">
+            <div className="flex items-baseline gap-2">
+              <span className="text-5xl xl:text-6xl font-black text-cyan-400 font-mono tracking-tight">
+                {resp}
+              </span>
+              <span className="text-xs font-bold text-slate-400">CPM</span>
+            </div>
+
+            {/* Circular Gauge */}
+            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
+              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
+                <circle
+                  cx="30"
+                  cy="30"
+                  r="24"
+                  stroke="#06b6d4"
+                  strokeWidth="4.5"
+                  strokeDasharray={getStrokeDash(respPct).strokeDasharray}
+                  strokeDashoffset={getStrokeDash(respPct).strokeDashoffset}
+                  strokeLinecap="round"
+                  fill="transparent"
+                  className="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <Wind className="w-5 h-5 text-cyan-400 absolute" />
+            </div>
+          </div>
+
+          <div className="text-[11px] text-slate-400 flex justify-between border-t border-slate-800/80 pt-3">
+            <span>Cible : 12-20 CPM</span>
+            <span className={`font-bold ${
+              resp > 20 
+                ? 'text-rose-400' 
+                : resp < 12 
+                ? 'text-amber-400' 
+                : 'text-cyan-400'
+            }`}>
+              {resp > 20 ? 'Tachypnée' : resp < 12 ? 'Bradypnée' : 'Eupnée Régulière'}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 4: ACCÉLÉROMÈTRE / DÉTECTION DE CHOC */}
+        <div 
+          onMouseEnter={() => medicalAudio.playUiClick()}
+          className={`bg-[#070b16]/95 border rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5 ${
+            isFall
+              ? 'border-rose-500 animate-pulse bg-rose-950/40 shadow-rose-900/50' 
+              : 'border-amber-500/30 hover:border-amber-500/60'
+          }`}
+        >
+          <div className={`absolute top-0 left-0 right-0 h-1.5 ${
+            isFall 
+              ? 'bg-rose-500 animate-pulse' 
+              : 'bg-gradient-to-r from-amber-500 to-orange-400 opacity-80'
+          }`} />
+          
+          <div className="flex items-center justify-between text-xs mb-3">
+            <div className={`flex items-center space-x-2 font-bold ${isFall ? 'text-rose-400' : 'text-amber-400'}`}>
+              <div className={`p-2 rounded-xl border ${isFall ? 'bg-rose-500/20 border-rose-500/40' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                <ShieldAlert className="w-5 h-5 animate-pulse" />
+              </div>
+              <span className="tracking-wider">ACCÉLÉROMÈTRE / CHOC</span>
+            </div>
+            <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+              isFall 
+                ? 'bg-rose-600 text-white border-rose-400 animate-bounce' 
+                : 'bg-amber-950/80 border-amber-500/40 text-amber-400'
+            }`}>
+              6-DOF &bull; &gt;2.5g
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between my-4">
+            <div className="flex items-baseline gap-2">
+              <span className={`text-5xl xl:text-6xl font-black font-mono tracking-tight ${
+                isFall ? 'text-rose-400' : 'text-amber-400'
+              }`}>
+                {motion.toFixed(2)}
+              </span>
+              <span className="text-xs font-bold text-slate-400">g</span>
+            </div>
+
+            {/* Circular Gauge */}
+            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
+              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
+                <circle
+                  cx="30"
+                  cy="30"
+                  r="24"
+                  stroke={isFall ? '#f43f5e' : '#f59e0b'}
+                  strokeWidth="4.5"
+                  strokeDasharray={getStrokeDash(motionPct).strokeDasharray}
+                  strokeDashoffset={getStrokeDash(motionPct).strokeDashoffset}
+                  strokeLinecap="round"
+                  fill="transparent"
+                  className="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <ShieldAlert className={`w-5 h-5 absolute ${isFall ? 'text-rose-400 animate-bounce' : 'text-amber-400'}`} />
+            </div>
+          </div>
+
+          <div className="text-[11px] text-slate-400 flex justify-between border-t border-slate-800/80 pt-3">
+            <span>Seuil Choc : &gt; 2.50 g</span>
+            <span className={`font-bold ${isFall ? 'text-rose-400 font-black animate-pulse' : 'text-amber-400'}`}>
+              {isFall ? 'ALERTE CHUTE ACTIVE' : 'Posture Stable (1.00g)'}
+            </span>
           </div>
         </div>
 
       </div>
 
-      {/* Row 2: 3D Anatomical Heart Stage (8 cols) + Physical OLED Hardware Unit (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        
-        {/* Left Stage: 3D Heart Screen & Advanced Hemodynamic Telemetry (8 cols) */}
-        <div className="xl:col-span-8 bg-[#050811] border border-slate-800/90 rounded-3xl p-6 shadow-2xl relative flex flex-col justify-between space-y-6">
+      {/* Dedicated Emergency & Fall Control Station (TEST ALERTE) */}
+      <div className={`p-6 rounded-3xl border transition-all duration-300 shadow-2xl ${
+        isAlarmActive || isFall
+          ? 'bg-rose-950/50 border-rose-500 shadow-rose-950/80' 
+          : 'bg-[#050811] border-slate-800'
+      }`}>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           
-          {/* Card Header */}
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800 text-xs">
-            <div className="flex items-center gap-2.5 text-white font-bold">
-              <Heart className="w-4 h-4 text-rose-500 animate-pulse" />
-              <span className="tracking-wide">ANATOMIE CARDIAQUE 3D • SYNCHRONISATION EN TEMPS RÉEL</span>
-            </div>
-            <span className="text-[10px] text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-lg border border-emerald-500/40 font-mono font-bold">
-              MODÈLE HAUTE PRÉCISION • 60 FPS
-            </span>
-          </div>
-
-          {/* Central 3D Heart Stage with Structured Frame & Connected Caliper Badges */}
-          <div className="relative w-full mx-auto h-[380px] my-1 flex items-center justify-center rounded-2xl overflow-hidden bg-black/40 border border-slate-900">
-            {/* HUD Grid Overlay */}
-            <div className="absolute inset-0 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:24px_24px] opacity-10 pointer-events-none rounded-2xl" />
-
-            {/* 3D Heart Canvas */}
-            <div className="w-full h-full relative z-10 pointer-events-none select-none">
-              <Heart3DCanvas 
-                vitals={vitals} 
-                isAlarmActive={isAlarmActive} 
-                currentStyle="ICU_OBSIDIAN" 
-                hideOverlayCards={true}
-              />
-            </div>
-
-            {/* SVG Clinical Caliper Leader Lines & Crosshair Reticles */}
-            <svg 
-              className="absolute inset-0 w-full h-full pointer-events-none z-15 overflow-visible"
-              viewBox="0 0 540 340"
-              preserveAspectRatio="none"
-            >
-              {/* 1. Caliper Top-Left: CROSSE AORTIQUE */}
-              <g>
-                <polyline 
-                  points="140,32 195,32 245,115" 
-                  fill="none" 
-                  stroke="#10b981" 
-                  strokeWidth="1.5" 
-                  strokeDasharray="3 3"
-                />
-                <circle cx="140" cy="32" r="2.5" fill="#10b981" />
-                <circle cx="245" cy="115" r="7" fill="none" stroke="#10b981" strokeWidth="1" opacity="0.6" className="animate-ping" />
-                <circle cx="245" cy="115" r="3.5" fill="#050811" stroke="#10b981" strokeWidth="1.5" />
-              </g>
-
-              {/* 2. Caliper Top-Right: TRONC PULMONAIRE */}
-              <g>
-                <polyline 
-                  points="400,32 345,32 295,115" 
-                  fill="none" 
-                  stroke="#06b6d4" 
-                  strokeWidth="1.5" 
-                  strokeDasharray="3 3"
-                />
-                <circle cx="400" cy="32" r="2.5" fill="#06b6d4" />
-                <circle cx="295" cy="115" r="7" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.6" className="animate-ping" />
-                <circle cx="295" cy="115" r="3.5" fill="#050811" stroke="#06b6d4" strokeWidth="1.5" />
-              </g>
-
-              {/* 3. Caliper Bottom-Left: VENTRICULE GAUCHE */}
-              <g>
-                <polyline 
-                  points="140,308 195,308 235,225" 
-                  fill="none" 
-                  stroke="#38bdf8" 
-                  strokeWidth="1.5" 
-                  strokeDasharray="3 3"
-                />
-                <circle cx="140" cy="308" r="2.5" fill="#38bdf8" />
-                <circle cx="235" cy="225" r="7" fill="none" stroke="#38bdf8" strokeWidth="1" opacity="0.6" className="animate-ping" />
-                <circle cx="235" cy="225" r="3.5" fill="#050811" stroke="#38bdf8" strokeWidth="1.5" />
-              </g>
-
-              {/* 4. Caliper Bottom-Right: APEX CARDIAQUE */}
-              <g>
-                <polyline 
-                  points="400,308 345,308 295,248" 
-                  fill="none" 
-                  stroke="#f43f5e" 
-                  strokeWidth="1.5" 
-                  strokeDasharray="3 3"
-                />
-                <circle cx="400" cy="308" r="2.5" fill="#f43f5e" />
-                <circle cx="295" cy="248" r="7" fill="none" stroke="#f43f5e" strokeWidth="1" opacity="0.6" className="animate-ping" />
-                <circle cx="295" cy="248" r="3.5" fill="#050811" stroke="#f43f5e" strokeWidth="1.5" />
-              </g>
-            </svg>
-
-            {/* Caliper Badge 1: Top-Left */}
-            <div className="absolute top-3 left-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-emerald-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-left">
-              <div className="text-[9px] text-emerald-400 font-bold tracking-wider">CROSSE AORTIQUE</div>
-              <div className="text-xs font-black text-white">118 / 76 <span className="text-[8px] text-slate-400">mmHg</span></div>
-            </div>
-
-            {/* Caliper Badge 2: Top-Right */}
-            <div className="absolute top-3 right-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-cyan-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-right">
-              <div className="text-[9px] text-cyan-400 font-bold tracking-wider">TRONC PULMONAIRE</div>
-              <div className="text-xs font-black text-white">15 <span className="text-[8px] text-slate-400">mmHg (PAP)</span></div>
-            </div>
-
-            {/* Caliper Badge 3: Bottom-Left */}
-            <div className="absolute bottom-3 left-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-sky-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-left">
-              <div className="text-[9px] text-sky-400 font-bold tracking-wider">VENTRICULE GAUCHE</div>
-              <div className="text-xs font-black text-white">FE: 65% <span className="text-[8px] text-slate-400">NORM</span></div>
-            </div>
-
-            {/* Caliper Badge 4: Bottom-Right */}
-            <div className="absolute bottom-3 right-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-rose-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-right">
-              <div className="text-[9px] text-rose-400 font-bold tracking-wider">APEX CARDIAQUE</div>
-              <div className="text-xs font-black text-white">{vitals.finger ? `${bpm} BPM LIVE` : '-- EN ATTENTE'}</div>
-            </div>
-          </div>
-
-          {/* Lower Section: ICU Critical Care Hemodynamics Matrix */}
-          <div className="pt-4 border-t border-slate-800/80 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2 text-slate-300 font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="tracking-wide">PARAMÈTRES HÉMODYNAMIQUES & INDEX DE PERFUSION</span>
-              </div>
-              <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded border border-emerald-500/30">
-                Liaison I2C 0x57/0x68 Active
+          {/* Left Info: Algorithm & Protocol details */}
+          <div className="space-y-2">
+            <div className="flex items-center space-x-2 text-xs font-bold font-mono">
+              <span className={`w-2.5 h-2.5 rounded-full ${isFall || isAlarmActive ? 'bg-rose-500 animate-ping' : 'bg-emerald-400'}`} />
+              <span className={isFall || isAlarmActive ? 'text-rose-400' : 'text-emerald-400'}>
+                {isFall || isAlarmActive
+                  ? 'PROTOCOLE D\'URGENCE ACTIF • CHUTE OU SYNCOPE DÉTECTÉE' 
+                  : 'ALGORITHME DE DÉTECTION DE CHUTE & SYNCOPE ARMÉ'}
               </span>
             </div>
+            <h3 className="text-base sm:text-lg font-black text-white tracking-wide">
+              Centrale d'Alerte Médicale & Protocole de Détection Automatique
+            </h3>
+            <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">
+              En cas de chute (accélération &gt; 2.5g suivie de 1.5s d'immobilité) ou d'effondrement du pouls, 
+              le système déclenche instantanément une alarme sonore de sécurité de 15s et alerte le SAMU (141) ainsi que le cardiologue référent Dr. Radi.
+            </p>
+          </div>
 
-            {/* 4 Clinical Hemodynamic Metric Tiles */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-              {/* Tile 1: PAM (Pression Artérielle Moyenne) */}
-              <div className="bg-[#070d1e]/90 border border-slate-800/90 rounded-2xl p-3.5 shadow-sm hover:border-slate-700 transition">
-                <div className="text-[10px] text-slate-400 font-medium">Pression Art. Moyenne</div>
-                <div className="text-xl font-black text-emerald-400 mt-1">
-                  90 <span className="text-[10px] text-slate-400 font-normal">mmHg</span>
-                </div>
-                <div className="text-[9px] text-emerald-500 font-semibold mt-1">Cible : 70-105 mmHg</div>
-              </div>
-
-              {/* Tile 2: Débit Cardiaque (Cardiac Output) */}
-              <div className="bg-[#070d1e]/90 border border-slate-800/90 rounded-2xl p-3.5 shadow-sm hover:border-slate-700 transition">
-                <div className="text-[10px] text-slate-400 font-medium">Débit Cardiaque (CO)</div>
-                <div className="text-xl font-black text-cyan-400 mt-1">
-                  {cardiacOutput} <span className="text-[10px] text-slate-400 font-normal">L/min</span>
-                </div>
-                <div className="text-[9px] text-cyan-500 font-semibold mt-1">Vol. Éjection : 70 mL</div>
-              </div>
-
-              {/* Tile 3: Indice de Perfusion (PI) */}
-              <div className="bg-[#070d1e]/90 border border-slate-800/90 rounded-2xl p-3.5 shadow-sm hover:border-slate-700 transition">
-                <div className="text-[10px] text-slate-400 font-medium">Indice Perfusion (PI)</div>
-                <div className="text-xl font-black text-sky-400 mt-1">
-                  4.2 <span className="text-[10px] text-slate-400 font-normal">%</span>
-                </div>
-                <div className="text-[9px] text-sky-400 font-semibold mt-1">Perfusion Optimale</div>
-              </div>
-
-              {/* Tile 4: Résistance Vasculaire Systémique (RVS) */}
-              <div className="bg-[#070d1e]/90 border border-slate-800/90 rounded-2xl p-3.5 shadow-sm hover:border-slate-700 transition">
-                <div className="text-[10px] text-slate-400 font-medium">Résistance Vasc. (RVS)</div>
-                <div className="text-xl font-black text-amber-400 mt-1">
-                  1120 <span className="text-[10px] text-slate-400 font-normal">dyn·s</span>
-                </div>
-                <div className="text-[9px] text-amber-500 font-semibold mt-1">Post-charge Normale</div>
-              </div>
-            </div>
+          {/* Right Action: PROMINENT TEST ALERTE BUTTON */}
+          <div className="flex flex-col sm:flex-row items-center gap-3 shrink-0">
+            <button
+              onClick={() => {
+                medicalAudio.playUiClick();
+                onTriggerEmergencyAlert('Déclenchement manuel du Test Alerte d\'urgence depuis le panneau principal');
+              }}
+              className={`w-full sm:w-auto px-6 py-4 rounded-2xl text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all duration-200 cursor-pointer shadow-xl flex items-center justify-center space-x-3 active:scale-95 ${
+                isAlarmActive || isFall
+                  ? 'bg-rose-600 text-white animate-bounce shadow-rose-600/50' 
+                  : 'bg-gradient-to-r from-rose-600 via-rose-500 to-rose-600 hover:from-rose-500 hover:to-rose-400 text-white shadow-rose-600/30'
+              }`}
+            >
+              <Bell className="w-5 h-5 animate-bounce" />
+              <span>TEST ALERTE D'URGENCE</span>
+            </button>
           </div>
 
         </div>
-
-        {/* Right Stage: OLED Simulator & Peripheral Guidance (4 cols) */}
-        <div className="xl:col-span-4 space-y-6">
-          {/* OLED SSD1306 Display Mirror */}
-          <OledDisplaySimulator 
-            bpm={vitals.bpm}
-            resp={vitals.resp}
-            finger={vitals.finger}
-            motion={vitals.motion}
-            status={vitals.status}
-          />
-
-          {/* Clinical Peripheral & Acquisition Card */}
-          <div className="bg-[#050811] border border-slate-800 rounded-3xl p-5 shadow-xl space-y-4 font-mono text-xs text-slate-300">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center space-x-2 text-white font-bold">
-                <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
-                <span>CANAUX D'ACQUISITION EN DIRECT</span>
-              </div>
-              <span className="text-[10px] text-emerald-400 font-mono">115200 bps</span>
-            </div>
-
-            {/* Volunteer Guidance Prompt */}
-            <div className={`p-3.5 rounded-2xl border text-[11px] leading-relaxed ${
-              vitals.finger 
-                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' 
-                : 'bg-slate-900/80 border-slate-700 text-slate-300'
-            }`}>
-              <div className="flex items-center space-x-2 font-bold mb-1">
-                {vitals.finger ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    <span>Volontaire connecté ({patient.prenom} {patient.nom})</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="w-4 h-4 text-amber-400 animate-pulse" />
-                    <span>En attente de captation</span>
-                  </>
-                )}
-              </div>
-              <p className="text-slate-400">
-                {vitals.finger
-                  ? 'Mesure photopléthysmographique (PPG) et biomécanique en cours de streaming sans latence.'
-                  : 'Placez l\'index sur la diode optique MAX30102 pour initialiser le pouls et l\'onde dicrote.'}
-              </p>
-            </div>
-
-            {/* Bus status table */}
-            <div className="space-y-2 text-[11px]">
-              <div className="flex justify-between items-center p-2 rounded-xl bg-black/50 border border-slate-900">
-                <span className="text-slate-400">MAX30102 PPG Oximetry</span>
-                <span className="text-emerald-400 font-bold">0x57 (3.3V)</span>
-              </div>
-              <div className="flex justify-between items-center p-2 rounded-xl bg-black/50 border border-slate-900">
-                <span className="text-slate-400">MPU6050 Accéléromètre</span>
-                <span className="text-cyan-400 font-bold">0x68 (3.3V)</span>
-              </div>
-              <div className="flex justify-between items-center p-2 rounded-xl bg-black/50 border border-slate-900">
-                <span className="text-slate-400">OLED SSD1306 Display</span>
-                <span className="text-amber-400 font-bold">0x3C (3.3V)</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
       </div>
 
-      {/* Row 3: Dual Real-Time Sweep Oscilloscopes in Full Width */}
-      <div className="bg-[#050811] border border-slate-800 rounded-3xl p-6 shadow-2xl">
-        <OscilloscopeCanvas
-          bpm={vitals.bpm}
-          resp={vitals.resp}
-          finger={vitals.finger}
-          isAlarmActive={isAlarmActive}
-          soundEnabled={soundEnabled}
-          spo2={vitals.spo2 ?? 98}
-        />
-      </div>
-
-      {/* Row 4: Thoracic Dynamics & Sensor Map (Full Width with Ample Breathing Room) */}
-      <div className="w-full">
-        <AnatomyPulseWidget 
-          bpm={vitals.bpm}
-          resp={vitals.resp}
-          motion={vitals.motion}
-          finger={vitals.finger}
-          status={vitals.status}
-        />
-      </div>
-
-      {/* Row 5: Simulation Console (Closed by default for real hardware demonstration) */}
+      {/* Collapsed Simulation Console Drawer (Optional test bench) */}
       <div className="pt-4 border-t border-slate-800/80">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <button
@@ -426,7 +437,7 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             <Sliders className="w-4 h-4 text-indigo-400" />
             <span>
               {showSimDrawer
-                ? 'Masquer le Simulateur Clinique & Console Série'
+                ? 'Masquer le Banc d\'Essai & Simulateur'
                 : 'Ouvrir le Banc d\'Essai & Simulateur Clinique (Optionnel)'}
             </span>
             {showSimDrawer ? (
@@ -436,8 +447,9 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             )}
           </button>
           
-          <span className="text-[11px] font-mono text-slate-500">
-            Démonstration clinique : capteurs physiques MAX30102 & MPU6050 reliés en direct
+          <span className="text-[11px] font-mono text-slate-500 flex items-center gap-1.5">
+            <Radio className="w-3 h-3 text-emerald-400" />
+            <span>Capteurs physiques MAX30102 &bull; MPU6050 reliés en direct via USB UART</span>
           </span>
         </div>
 
@@ -454,6 +466,8 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
               setFinger={onUpdateFinger}
               status={vitals.status}
               triggerEmergencyAlert={onTriggerEmergencyAlert}
+              spo2={vitals.spo2 ?? 98}
+              setSpo2={onUpdateSpo2}
             />
           </div>
         )}
