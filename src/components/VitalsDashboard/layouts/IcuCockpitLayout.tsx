@@ -401,12 +401,101 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
           {/* Subtle Grid overlay */}
           <div className="absolute inset-0 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:24px_24px] opacity-10 pointer-events-none rounded-2xl" />
           
-          <Heart3DCanvas 
-            vitals={vitals} 
-            isAlarmActive={isAlarmActive} 
-            currentStyle="ICU_OBSIDIAN" 
-            hideOverlayCards={true}
-          />
+          <div className="w-full h-full relative z-10 select-none">
+            <Heart3DCanvas 
+              vitals={vitals} 
+              isAlarmActive={isAlarmActive} 
+              currentStyle="ICU_OBSIDIAN" 
+              hideOverlayCards={true}
+            />
+          </div>
+
+          {/* SVG Clinical Caliper Leader Lines & Crosshair Reticles (Arrows & Labels) */}
+          <svg 
+            className="absolute inset-0 w-full h-full pointer-events-none z-15 overflow-visible"
+            viewBox="0 0 540 340"
+            preserveAspectRatio="none"
+          >
+            {/* 1. Caliper Top-Left: CROSSE AORTIQUE */}
+            <g>
+              <polyline 
+                points="140,32 195,32 245,115" 
+                fill="none" 
+                stroke="#10b981" 
+                strokeWidth="1.5" 
+                strokeDasharray="3 3"
+              />
+              <circle cx="140" cy="32" r="2.5" fill="#10b981" />
+              <circle cx="245" cy="115" r="7" fill="none" stroke="#10b981" strokeWidth="1" opacity="0.6" className="animate-ping" />
+              <circle cx="245" cy="115" r="3.5" fill="#050811" stroke="#10b981" strokeWidth="1.5" />
+            </g>
+
+            {/* 2. Caliper Top-Right: TRONC PULMONAIRE */}
+            <g>
+              <polyline 
+                points="400,32 345,32 295,115" 
+                fill="none" 
+                stroke="#06b6d4" 
+                strokeWidth="1.5" 
+                strokeDasharray="3 3"
+              />
+              <circle cx="400" cy="32" r="2.5" fill="#06b6d4" />
+              <circle cx="295" cy="115" r="7" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.6" className="animate-ping" />
+              <circle cx="295" cy="115" r="3.5" fill="#050811" stroke="#06b6d4" strokeWidth="1.5" />
+            </g>
+
+            {/* 3. Caliper Bottom-Left: VENTRICULE GAUCHE */}
+            <g>
+              <polyline 
+                points="140,308 195,308 235,225" 
+                fill="none" 
+                stroke="#38bdf8" 
+                strokeWidth="1.5" 
+                strokeDasharray="3 3"
+              />
+              <circle cx="140" cy="308" r="2.5" fill="#38bdf8" />
+              <circle cx="235" cy="225" r="7" fill="none" stroke="#38bdf8" strokeWidth="1" opacity="0.6" className="animate-ping" />
+              <circle cx="235" cy="225" r="3.5" fill="#050811" stroke="#38bdf8" strokeWidth="1.5" />
+            </g>
+
+            {/* 4. Caliper Bottom-Right: APEX CARDIAQUE */}
+            <g>
+              <polyline 
+                points="400,308 345,308 295,248" 
+                fill="none" 
+                stroke="#f43f5e" 
+                strokeWidth="1.5" 
+                strokeDasharray="3 3"
+              />
+              <circle cx="400" cy="308" r="2.5" fill="#f43f5e" />
+              <circle cx="295" cy="248" r="7" fill="none" stroke="#f43f5e" strokeWidth="1" opacity="0.6" className="animate-ping" />
+              <circle cx="295" cy="248" r="3.5" fill="#050811" stroke="#f43f5e" strokeWidth="1.5" />
+            </g>
+          </svg>
+
+          {/* Caliper Badge 1: Top-Left */}
+          <div className="absolute top-3 left-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-emerald-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-left">
+            <div className="text-[9px] text-emerald-400 font-bold tracking-wider">CROSSE AORTIQUE</div>
+            <div className="text-xs font-black text-white">118 / 76 <span className="text-[8px] text-slate-400">mmHg</span></div>
+          </div>
+
+          {/* Caliper Badge 2: Top-Right */}
+          <div className="absolute top-3 right-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-cyan-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-right">
+            <div className="text-[9px] text-cyan-400 font-bold tracking-wider">TRONC PULMONAIRE</div>
+            <div className="text-xs font-black text-white">15 <span className="text-[8px] text-slate-400">mmHg (PAP)</span></div>
+          </div>
+
+          {/* Caliper Badge 3: Bottom-Left */}
+          <div className="absolute bottom-3 left-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-sky-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-left">
+            <div className="text-[9px] text-sky-400 font-bold tracking-wider">VENTRICULE GAUCHE</div>
+            <div className="text-xs font-black text-white">FE: 65% <span className="text-[8px] text-slate-400">NORM</span></div>
+          </div>
+
+          {/* Caliper Badge 4: Bottom-Right */}
+          <div className="absolute bottom-3 right-3 z-20 pointer-events-auto bg-[#070d1e]/95 border border-rose-500/50 rounded-xl px-3 py-2 shadow-xl font-mono text-right">
+            <div className="text-[9px] text-rose-400 font-bold tracking-wider">APEX CARDIAQUE</div>
+            <div className="text-xs font-black text-white">{vitals.finger ? `${bpm} BPM LIVE` : '-- EN ATTENTE'}</div>
+          </div>
         </div>
 
         {/* Footer info */}
