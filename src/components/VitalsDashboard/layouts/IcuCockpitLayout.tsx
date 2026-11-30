@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
 import { 
   HeartPulse, 
-  Wind, 
   Droplets, 
   ShieldAlert, 
+  Bell, 
   Sliders, 
   ChevronDown, 
   ChevronUp, 
   Radio, 
   Activity,
-  Flame
+  Flame,
+  AlertTriangle
 } from 'lucide-react';
 import type { VitalSigns, PatientProfile } from '../../../types/medical';
+import { Heart3DCanvas } from '../Heart3DCanvas';
 import { SimulationController } from '../SimulationController';
 import { medicalAudio } from '../../../utils/audio';
 
@@ -42,7 +44,6 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
 }) => {
   const bpm = vitals.finger && vitals.bpm > 0 ? vitals.bpm : 0;
   const spo2 = vitals.finger && typeof vitals.spo2 === 'number' && vitals.spo2 > 0 ? vitals.spo2 : 98;
-  const resp = vitals.resp;
   const motion = vitals.motion;
   const isFall = vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' || motion >= 2.5 || isAlarmActive;
 
@@ -61,7 +62,6 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
 
   // Percentage calculations for gauges
   const bpmPct = Math.min(100, Math.max(0, ((bpm - 40) / (160 - 40)) * 100));
-  const respPct = Math.min(100, Math.max(0, ((resp - 8) / (32 - 8)) * 100));
   const spo2Pct = Math.min(100, Math.max(0, ((spo2 - 70) / (100 - 70)) * 100));
   const motionPct = Math.min(100, Math.max(0, ((motion - 0.5) / (3.5 - 0.5)) * 100));
 
@@ -81,11 +81,11 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             </span>
           </div>
           <p className="text-xs text-slate-400 font-sans">
-            Acquisition continue via MAX30102 (Pouls & SpO2) et MPU6050 (Respiration & Détection de Chute).
+            Télésurveillance ambulatoire haute fidélité via MAX30102 (PPG / SpO2) et MPU6050 (Choc / Chute).
           </p>
         </div>
 
-        {/* Patient Pill */}
+        {/* Patient Identity Pill */}
         <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 w-fit">
           <span className="font-bold text-white">{patient.prenom} {patient.nom}</span>
           <span className="text-slate-500">•</span>
@@ -97,54 +97,56 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
         </div>
       </div>
       
-      {/* 4 Core Hero Vitals Cards */}
+      {/* 4 Core Hero Vitals Cards: Item 1 to Item 4 */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         
-        {/* Card 1: FRÉQUENCE CARDIAQUE (BPM) */}
+        {/* Item 1: FRÉQUENCE CARDIAQUE (BPM) */}
         <div 
           onMouseEnter={() => medicalAudio.playUiClick()}
-          className="bg-[#070b16]/95 border border-emerald-500/30 hover:border-emerald-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5"
+          className="bg-[#070b16]/95 border border-emerald-500/30 hover:border-emerald-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5 flex flex-col justify-between"
         >
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 to-teal-400 opacity-80" />
           
-          <div className="flex items-center justify-between text-xs mb-3">
-            <div className="flex items-center space-x-2 text-emerald-400 font-bold">
-              <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
-                <HeartPulse className="w-5 h-5 text-emerald-400 animate-pulse" />
+          <div>
+            <div className="flex items-center justify-between text-xs mb-3">
+              <div className="flex items-center space-x-2 text-emerald-400 font-bold">
+                <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                  <HeartPulse className="w-5 h-5 text-emerald-400 animate-pulse" />
+                </div>
+                <span className="tracking-wider">FRÉQUENCE CARDIAQUE</span>
               </div>
-              <span className="tracking-wider">FRÉQUENCE CARDIAQUE</span>
-            </div>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-400 font-bold">
-              MAX30102
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between my-4">
-            <div className="flex items-baseline gap-2">
-              <span className="text-5xl xl:text-6xl font-black text-emerald-400 font-mono tracking-tight">
-                {vitals.finger ? bpm : '--'}
+              <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-400 font-bold">
+                MAX30102
               </span>
-              <span className="text-xs font-bold text-slate-400">BPM</span>
             </div>
 
-            {/* Circular Gauge */}
-            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
-              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
-                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
-                <circle
-                  cx="30"
-                  cy="30"
-                  r="24"
-                  stroke="#10b981"
-                  strokeWidth="4.5"
-                  strokeDasharray={getStrokeDash(bpmPct).strokeDasharray}
-                  strokeDashoffset={getStrokeDash(bpmPct).strokeDashoffset}
-                  strokeLinecap="round"
-                  fill="transparent"
-                  className="transition-all duration-700 ease-out"
-                />
-              </svg>
-              <Activity className="w-5 h-5 text-emerald-400 absolute animate-pulse" />
+            <div className="flex items-center justify-between my-4">
+              <div className="flex items-baseline gap-2">
+                <span className="text-5xl xl:text-6xl font-black text-emerald-400 font-mono tracking-tight">
+                  {vitals.finger ? bpm : '--'}
+                </span>
+                <span className="text-xs font-bold text-slate-400">BPM</span>
+              </div>
+
+              {/* Circular Gauge */}
+              <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
+                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
+                  <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
+                  <circle
+                    cx="30"
+                    cy="30"
+                    r="24"
+                    stroke="#10b981"
+                    strokeWidth="4.5"
+                    strokeDasharray={getStrokeDash(bpmPct).strokeDasharray}
+                    strokeDashoffset={getStrokeDash(bpmPct).strokeDashoffset}
+                    strokeLinecap="round"
+                    fill="transparent"
+                    className="transition-all duration-700 ease-out"
+                  />
+                </svg>
+                <Activity className="w-5 h-5 text-emerald-400 absolute animate-pulse" />
+              </div>
             </div>
           </div>
 
@@ -171,51 +173,53 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
           </div>
         </div>
 
-        {/* Card 2: SATURATION EN OXYGÈNE (SpO2) */}
+        {/* Item 2: SATURATION EN OXYGÈNE (SpO2) */}
         <div 
           onMouseEnter={() => medicalAudio.playUiClick()}
-          className="bg-[#070b16]/95 border border-sky-500/30 hover:border-sky-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5"
+          className="bg-[#070b16]/95 border border-sky-500/30 hover:border-sky-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5 flex flex-col justify-between"
         >
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-sky-500 to-blue-400 opacity-80" />
           
-          <div className="flex items-center justify-between text-xs mb-3">
-            <div className="flex items-center space-x-2 text-sky-400 font-bold">
-              <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-500/30">
-                <Droplets className="w-5 h-5 text-sky-400 animate-pulse" />
+          <div>
+            <div className="flex items-center justify-between text-xs mb-3">
+              <div className="flex items-center space-x-2 text-sky-400 font-bold">
+                <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-500/30">
+                  <Droplets className="w-5 h-5 text-sky-400 animate-pulse" />
+                </div>
+                <span className="tracking-wider">OXYMÉTRIE (SpO2)</span>
               </div>
-              <span className="tracking-wider">OXYMÉTRIE (SpO2)</span>
-            </div>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-sky-950/80 border border-sky-500/40 text-sky-400 font-bold">
-              MAX30102 IR
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between my-4">
-            <div className="flex items-baseline gap-2">
-              <span className="text-5xl xl:text-6xl font-black text-sky-400 font-mono tracking-tight">
-                {vitals.finger ? spo2 : '--'}
+              <span className="text-[10px] px-2 py-0.5 rounded bg-sky-950/80 border border-sky-500/40 text-sky-400 font-bold">
+                MAX30102 IR
               </span>
-              <span className="text-xs font-bold text-slate-400">%</span>
             </div>
 
-            {/* Circular Gauge */}
-            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
-              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
-                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
-                <circle
-                  cx="30"
-                  cy="30"
-                  r="24"
-                  stroke="#0284c7"
-                  strokeWidth="4.5"
-                  strokeDasharray={getStrokeDash(spo2Pct).strokeDasharray}
-                  strokeDashoffset={getStrokeDash(spo2Pct).strokeDashoffset}
-                  strokeLinecap="round"
-                  fill="transparent"
-                  className="transition-all duration-700 ease-out"
-                />
-              </svg>
-              <Droplets className="w-5 h-5 text-sky-400 absolute" />
+            <div className="flex items-center justify-between my-4">
+              <div className="flex items-baseline gap-2">
+                <span className="text-5xl xl:text-6xl font-black text-sky-400 font-mono tracking-tight">
+                  {vitals.finger ? spo2 : '--'}
+                </span>
+                <span className="text-xs font-bold text-slate-400">%</span>
+              </div>
+
+              {/* Circular Gauge */}
+              <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
+                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
+                  <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
+                  <circle
+                    cx="30"
+                    cy="30"
+                    r="24"
+                    stroke="#0284c7"
+                    strokeWidth="4.5"
+                    strokeDasharray={getStrokeDash(spo2Pct).strokeDasharray}
+                    strokeDashoffset={getStrokeDash(spo2Pct).strokeDashoffset}
+                    strokeLinecap="round"
+                    fill="transparent"
+                    className="transition-all duration-700 ease-out"
+                  />
+                </svg>
+                <Droplets className="w-5 h-5 text-sky-400 absolute" />
+              </div>
             </div>
           </div>
 
@@ -241,72 +245,10 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
           </div>
         </div>
 
-        {/* Card 3: FRÉQUENCE RESPIRATOIRE (CPM) */}
+        {/* Item 3: ACCÉLÉROMÈTRE / CHOC */}
         <div 
           onMouseEnter={() => medicalAudio.playUiClick()}
-          className="bg-[#070b16]/95 border border-cyan-500/30 hover:border-cyan-500/60 rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5"
-        >
-          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 to-teal-400 opacity-80" />
-          
-          <div className="flex items-center justify-between text-xs mb-3">
-            <div className="flex items-center space-x-2 text-cyan-400 font-bold">
-              <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30">
-                <Wind className="w-5 h-5 text-cyan-400 animate-pulse" />
-              </div>
-              <span className="tracking-wider">RESPIRATION (FR)</span>
-            </div>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/40 text-cyan-400 font-bold">
-              MPU6050
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between my-4">
-            <div className="flex items-baseline gap-2">
-              <span className="text-5xl xl:text-6xl font-black text-cyan-400 font-mono tracking-tight">
-                {resp}
-              </span>
-              <span className="text-xs font-bold text-slate-400">CPM</span>
-            </div>
-
-            {/* Circular Gauge */}
-            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
-              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
-                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
-                <circle
-                  cx="30"
-                  cy="30"
-                  r="24"
-                  stroke="#06b6d4"
-                  strokeWidth="4.5"
-                  strokeDasharray={getStrokeDash(respPct).strokeDasharray}
-                  strokeDashoffset={getStrokeDash(respPct).strokeDashoffset}
-                  strokeLinecap="round"
-                  fill="transparent"
-                  className="transition-all duration-700 ease-out"
-                />
-              </svg>
-              <Wind className="w-5 h-5 text-cyan-400 absolute" />
-            </div>
-          </div>
-
-          <div className="text-[11px] text-slate-400 flex justify-between border-t border-slate-800/80 pt-3">
-            <span>Cible : 12-20 CPM</span>
-            <span className={`font-bold ${
-              resp > 20 
-                ? 'text-rose-400' 
-                : resp < 12 
-                ? 'text-amber-400' 
-                : 'text-cyan-400'
-            }`}>
-              {resp > 20 ? 'Tachypnée' : resp < 12 ? 'Bradypnée' : 'Eupnée Régulière'}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: ACCÉLÉROMÈTRE / DÉTECTION DE CHOC */}
-        <div 
-          onMouseEnter={() => medicalAudio.playUiClick()}
-          className={`bg-[#070b16]/95 border rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5 ${
+          className={`bg-[#070b16]/95 border rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5 flex flex-col justify-between ${
             isFall
               ? 'border-rose-500 animate-pulse bg-rose-950/40 shadow-rose-900/50' 
               : 'border-amber-500/30 hover:border-amber-500/60'
@@ -318,50 +260,52 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
               : 'bg-gradient-to-r from-amber-500 to-orange-400 opacity-80'
           }`} />
           
-          <div className="flex items-center justify-between text-xs mb-3">
-            <div className={`flex items-center space-x-2 font-bold ${isFall ? 'text-rose-400' : 'text-amber-400'}`}>
-              <div className={`p-2 rounded-xl border ${isFall ? 'bg-rose-500/20 border-rose-500/40' : 'bg-amber-500/10 border-amber-500/30'}`}>
-                <ShieldAlert className="w-5 h-5 animate-pulse" />
+          <div>
+            <div className="flex items-center justify-between text-xs mb-3">
+              <div className={`flex items-center space-x-2 font-bold ${isFall ? 'text-rose-400' : 'text-amber-400'}`}>
+                <div className={`p-2 rounded-xl border ${isFall ? 'bg-rose-500/20 border-rose-500/40' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                  <ShieldAlert className="w-5 h-5 animate-pulse" />
+                </div>
+                <span className="tracking-wider">ACCÉLÉROMÈTRE / CHOC</span>
               </div>
-              <span className="tracking-wider">ACCÉLÉROMÈTRE / CHOC</span>
-            </div>
-            <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
-              isFall 
-                ? 'bg-rose-600 text-white border-rose-400 animate-bounce' 
-                : 'bg-amber-950/80 border-amber-500/40 text-amber-400'
-            }`}>
-              6-DOF &bull; &gt;2.5g
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between my-4">
-            <div className="flex items-baseline gap-2">
-              <span className={`text-5xl xl:text-6xl font-black font-mono tracking-tight ${
-                isFall ? 'text-rose-400' : 'text-amber-400'
+              <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+                isFall 
+                  ? 'bg-rose-600 text-white border-rose-400 animate-bounce' 
+                  : 'bg-amber-950/80 border-amber-500/40 text-amber-400'
               }`}>
-                {motion.toFixed(2)}
+                6-DOF &bull; &gt;2.5g
               </span>
-              <span className="text-xs font-bold text-slate-400">g</span>
             </div>
 
-            {/* Circular Gauge */}
-            <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
-              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
-                <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
-                <circle
-                  cx="30"
-                  cy="30"
-                  r="24"
-                  stroke={isFall ? '#f43f5e' : '#f59e0b'}
-                  strokeWidth="4.5"
-                  strokeDasharray={getStrokeDash(motionPct).strokeDasharray}
-                  strokeDashoffset={getStrokeDash(motionPct).strokeDashoffset}
-                  strokeLinecap="round"
-                  fill="transparent"
-                  className="transition-all duration-700 ease-out"
-                />
-              </svg>
-              <ShieldAlert className={`w-5 h-5 absolute ${isFall ? 'text-rose-400 animate-bounce' : 'text-amber-400'}`} />
+            <div className="flex items-center justify-between my-4">
+              <div className="flex items-baseline gap-2">
+                <span className={`text-5xl xl:text-6xl font-black font-mono tracking-tight ${
+                  isFall ? 'text-rose-400' : 'text-amber-400'
+                }`}>
+                  {motion.toFixed(2)}
+                </span>
+                <span className="text-xs font-bold text-slate-400">g</span>
+              </div>
+
+              {/* Circular Gauge */}
+              <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
+                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 60 60">
+                  <circle cx="30" cy="30" r="24" stroke="currentColor" strokeWidth="4.5" className="text-slate-800" fill="transparent" />
+                  <circle
+                    cx="30"
+                    cy="30"
+                    r="24"
+                    stroke={isFall ? '#f43f5e' : '#f59e0b'}
+                    strokeWidth="4.5"
+                    strokeDasharray={getStrokeDash(motionPct).strokeDasharray}
+                    strokeDashoffset={getStrokeDash(motionPct).strokeDashoffset}
+                    strokeLinecap="round"
+                    fill="transparent"
+                    className="transition-all duration-700 ease-out"
+                  />
+                </svg>
+                <ShieldAlert className={`w-5 h-5 absolute ${isFall ? 'text-rose-400 animate-bounce' : 'text-amber-400'}`} />
+              </div>
             </div>
           </div>
 
@@ -371,6 +315,109 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
               {isFall ? 'ALERTE CHUTE ACTIVE' : 'Posture Stable (1.00g)'}
             </span>
           </div>
+        </div>
+
+        {/* Item 4: TEST ALERTE CARD */}
+        <div 
+          onMouseEnter={() => medicalAudio.playUiClick()}
+          className={`bg-[#070b16]/95 border rounded-3xl p-6 shadow-2xl transition-all duration-300 relative overflow-hidden group hover:-translate-y-0.5 flex flex-col justify-between ${
+            isAlarmActive || isFall
+              ? 'border-rose-500 animate-pulse bg-rose-950/50 shadow-rose-950/80' 
+              : 'border-rose-500/30 hover:border-rose-500/60'
+          }`}
+        >
+          <div className={`absolute top-0 left-0 right-0 h-1.5 ${
+            isAlarmActive || isFall ? 'bg-rose-500 animate-pulse' : 'bg-gradient-to-r from-rose-500 to-pink-500 opacity-80'
+          }`} />
+          
+          <div>
+            <div className="flex items-center justify-between text-xs mb-3">
+              <div className="flex items-center space-x-2 text-rose-400 font-bold">
+                <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30">
+                  <Bell className="w-5 h-5 text-rose-400 animate-bounce" />
+                </div>
+                <span className="tracking-wider">TEST ALERTE</span>
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/40 text-rose-300 font-bold">
+                SAMU 141
+              </span>
+            </div>
+
+            <div className="my-4">
+              <button
+                onClick={() => {
+                  medicalAudio.playUiClick();
+                  onTriggerEmergencyAlert('Déclenchement manuel du Test Alerte');
+                }}
+                className={`w-full py-3.5 px-4 rounded-2xl text-xs font-black uppercase tracking-wider transition-all duration-200 cursor-pointer shadow-lg flex items-center justify-center space-x-2 active:scale-95 ${
+                  isAlarmActive || isFall
+                    ? 'bg-rose-600 text-white animate-bounce shadow-rose-600/50' 
+                    : 'bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/60 text-rose-300 hover:text-white hover:border-rose-400 shadow-rose-950/50'
+                }`}
+              >
+                <Bell className="w-4 h-4 animate-bounce" />
+                <span>{isAlarmActive || isFall ? 'ALARME EN COURS !' : 'TESTER ALERTE'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="text-[11px] text-slate-400 flex justify-between border-t border-slate-800/80 pt-3">
+            <span>Délai SAMU : 15s</span>
+            <span className={`font-bold flex items-center gap-1 ${
+              isAlarmActive || isFall ? 'text-rose-400 animate-pulse' : 'text-emerald-400'
+            }`}>
+              {isAlarmActive || isFall ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>URGENCE DÉCLENCHÉE</span>
+                </>
+              ) : (
+                <span>Veille Armée</span>
+              )}
+            </span>
+          </div>
+        </div>
+
+      </div>
+
+      {/* Item 5: THE HEART (3D Anatomical Heart Canvas) */}
+      <div className="bg-[#050811] border border-slate-800/90 rounded-3xl p-6 shadow-2xl relative overflow-hidden">
+        
+        {/* Card Header */}
+        <div className="flex items-center justify-between pb-3 border-b border-slate-800 text-xs">
+          <div className="flex items-center gap-2.5 text-white font-bold">
+            <HeartPulse className="w-4 h-4 text-rose-500 animate-pulse" />
+            <span className="tracking-wide">ITEM 5 : ANATOMIE CARDIAQUE 3D &bull; BATTEMENTS SYNCHRONISÉS</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-lg border border-emerald-500/40 font-mono font-bold">
+              {vitals.finger ? `${bpm} BPM LIVE` : 'EN ATTENTE CAPTEUR'}
+            </span>
+          </div>
+        </div>
+
+        {/* 3D Heart Canvas Stage */}
+        <div className="relative w-full h-[400px] sm:h-[480px] my-3 flex items-center justify-center rounded-2xl overflow-hidden bg-black/40 border border-slate-900/90">
+          {/* Subtle Grid overlay */}
+          <div className="absolute inset-0 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:24px_24px] opacity-10 pointer-events-none rounded-2xl" />
+          
+          <Heart3DCanvas 
+            vitals={vitals} 
+            isAlarmActive={isAlarmActive} 
+            currentStyle="ICU_OBSIDIAN" 
+            hideOverlayCards={true}
+          />
+        </div>
+
+        {/* Footer info */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pt-3 border-t border-slate-800/80 text-[11px] text-slate-400 gap-2">
+          <span className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Animation systolique / diastolique asservie en temps réel sur le flux PPG MAX30102</span>
+          </span>
+          <span className="text-slate-500 font-mono">
+            Modèle 3D interactif : pivotez à la souris pour observer la morphologie
+          </span>
         </div>
 
       </div>
