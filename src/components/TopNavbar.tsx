@@ -8,8 +8,7 @@ import {
   Clock, 
   Cpu,
   Menu,
-  Usb,
-  Settings
+  Usb
 } from 'lucide-react';
 import type { PatientProfile, VitalSigns } from '../types/medical';
 import { medicalAudio } from '../utils/audio';
@@ -25,7 +24,6 @@ interface TopNavbarProps {
   theme?: 'light' | 'dark';
   onTriggerEmergency: () => void;
   openHardwareModal: () => void;
-  openPatientSettings?: () => void;
   currentStyle?: UIStyleId;
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
@@ -45,7 +43,6 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   isAlarmActive,
   onTriggerEmergency,
   openHardwareModal,
-  openPatientSettings,
   currentStyle = 'ICU_OBSIDIAN',
   isSidebarCollapsed,
   onToggleSidebar,
@@ -163,16 +160,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         </div>
       </div>
 
-      {/* Center: Patient Identity Badge (Clickable to open Patient Settings) */}
-      <button
-        type="button"
-        onClick={() => {
-          medicalAudio.playUiClick();
-          openPatientSettings?.();
-        }}
-        title="Modifier les informations du patient"
-        className="hidden md:flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-indigo-500/60 text-xs font-mono transition cursor-pointer group"
-      >
+      {/* Center: Patient Identity Badge */}
+      <div className="hidden md:flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs font-mono">
         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
         <span className="font-bold text-white">{patient.prenom} {patient.nom}</span>
         <span className="text-slate-400">({patient.age} ans)</span>
@@ -183,24 +172,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         )}
         <span className="text-slate-700">•</span>
         <span className="text-rose-400 font-bold">{patient.groupeSanguin}</span>
-        <Settings className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-400 ml-1 transition" />
-      </button>
+      </div>
 
       {/* Right: Status, Hardware USB, Clock & Emergency Trigger */}
       <div className="flex items-center gap-2.5 shrink-0">
-        {openPatientSettings && (
-          <button
-            type="button"
-            onClick={() => {
-              medicalAudio.playUiClick();
-              openPatientSettings();
-            }}
-            title="Modifier les informations du patient"
-            className="md:hidden p-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-indigo-500 text-slate-300 hover:text-indigo-400 transition cursor-pointer"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-        )}
         {/* Live Status Badge */}
         <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold ${statusBadge.classes}`}>
           <StatusIcon className="w-3.5 h-3.5" />

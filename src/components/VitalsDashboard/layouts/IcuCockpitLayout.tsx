@@ -10,8 +10,7 @@ import {
   Radio, 
   Activity,
   Flame,
-  AlertTriangle,
-  Settings
+  AlertTriangle
 } from 'lucide-react';
 import type { VitalSigns, PatientProfile } from '../../../types/medical';
 import { Heart3DCanvas } from '../Heart3DCanvas';
@@ -29,7 +28,6 @@ interface IcuCockpitLayoutProps {
   onUpdateFinger: (finger: boolean) => void;
   onUpdateSpo2?: (spo2: number) => void;
   onTriggerEmergencyAlert: (reason: string) => void;
-  openPatientSettings?: () => void;
 }
 
 export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
@@ -42,8 +40,7 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
   onUpdateMotion,
   onUpdateFinger,
   onUpdateSpo2,
-  onTriggerEmergencyAlert,
-  openPatientSettings
+  onTriggerEmergencyAlert
 }) => {
   const bpm = vitals.finger && vitals.bpm > 0 ? vitals.bpm : 0;
   const spo2 = vitals.finger && typeof vitals.spo2 === 'number' && vitals.spo2 > 0 ? vitals.spo2 : 0;
@@ -88,16 +85,8 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
           </p>
         </div>
 
-        {/* Patient Identity Pill (Clickable to edit patient info) */}
-        <button
-          type="button"
-          onClick={() => {
-            medicalAudio.playUiClick();
-            openPatientSettings?.();
-          }}
-          title="Modifier les informations du patient"
-          className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/60 hover:bg-slate-800/90 text-xs text-slate-300 w-fit transition cursor-pointer group"
-        >
+        {/* Patient Identity Pill */}
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 w-fit">
           <span className="font-bold text-white">{patient.prenom} {patient.nom}</span>
           <span className="text-slate-500">•</span>
           <span>{patient.age} ans</span>
@@ -109,8 +98,7 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
           )}
           <span className="text-slate-500">•</span>
           <span className="text-rose-400 font-bold">{patient.groupeSanguin}</span>
-          <Settings className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-400 ml-1 transition" />
-        </button>
+        </div>
       </div>
       
       {/* 4 Core Hero Vitals Cards: Item 1 to Item 4 */}

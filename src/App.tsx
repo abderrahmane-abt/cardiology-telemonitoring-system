@@ -3,7 +3,6 @@ import { Sidebar } from './components/Sidebar';
 import { TopNavbar } from './components/TopNavbar';
 import { VitalsDashboard } from './components/VitalsDashboard/VitalsDashboard';
 import { PatientRecordView } from './components/PatientFile/PatientRecordView';
-import { PatientSettingsModal } from './components/PatientFile/PatientSettingsModal';
 import { HistoryCalendarView } from './components/History/HistoryCalendarView';
 import { EmergencySosView } from './components/EmergencyAlert/EmergencySosView';
 import { EmergencyModal } from './components/EmergencyAlert/EmergencyModal';
@@ -58,7 +57,6 @@ export const App: React.FC = () => {
   const [isEmergencyModalOpen, setIsEmergencyModalOpen] = useState(false);
   const [emergencyReason, setEmergencyReason] = useState('');
   const [isHardwareModalOpen, setIsHardwareModalOpen] = useState(false);
-  const [isPatientSettingsOpen, setIsPatientSettingsOpen] = useState(false);
   const lastAutoAlertRef = useRef<number>(0);
 
   // Patient Profile state (persisted in localStorage)
@@ -242,7 +240,6 @@ export const App: React.FC = () => {
         theme={theme}
         setTheme={setTheme}
         openHardwareModal={() => setIsHardwareModalOpen(true)}
-        openPatientSettings={() => setIsPatientSettingsOpen(true)}
         isAlarmActive={isEmergencyModalOpen || fallAlert}
         currentStyle={currentStyle}
         isCollapsed={isSidebarCollapsed}
@@ -259,7 +256,6 @@ export const App: React.FC = () => {
           isAlarmActive={isEmergencyModalOpen || fallAlert}
           onTriggerEmergency={() => triggerEmergencyAlert('Déclenchement manuel du test d\'urgence vitale')}
           openHardwareModal={() => setIsHardwareModalOpen(true)}
-          openPatientSettings={() => setIsPatientSettingsOpen(true)}
           currentStyle={currentStyle}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={toggleSidebar}
@@ -288,7 +284,6 @@ export const App: React.FC = () => {
               onUpdateFinger={setFinger}
               onUpdateSpo2={setSpo2}
               onTriggerEmergencyAlert={triggerEmergencyAlert}
-              openPatientSettings={() => setIsPatientSettingsOpen(true)}
             />
           )}
 
@@ -342,15 +337,6 @@ export const App: React.FC = () => {
       <HardwareSpecsModal
         isOpen={isHardwareModalOpen}
         onClose={() => setIsHardwareModalOpen(false)}
-      />
-
-      {/* Patient Profile Quick Settings Modal */}
-      <PatientSettingsModal
-        isOpen={isPatientSettingsOpen}
-        onClose={() => setIsPatientSettingsOpen(false)}
-        patient={patient}
-        onSave={handleUpdatePatient}
-        onReset={() => handleUpdatePatient(initialPatient)}
       />
     </div>
   );
