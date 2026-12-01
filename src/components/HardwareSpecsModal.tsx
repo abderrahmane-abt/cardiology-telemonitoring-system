@@ -12,409 +12,292 @@ const ARDUINO_SOURCE_CODE = `/*
  * =========================================================================================
  *   CardioPulse-ESP32 : Système Embarqué de Télésurveillance Cardiologique & Obstétricale
  * =========================================================================================
- *   Architecture Matérielle :
+ *   Architecture Matérielle (Compatible MAX30105 + Adafruit_MPU6050 + Adafruit_SSD1306) :
  *     - Microcontrôleur : ESP32 DevKit V1 / V4
  *     - Capteur PPG     : MAX30102 (I2C 0x57) - Alimentation STRICTEMENT en 3.3V
- *     - IMU Biologique  : MPU6050 (I2C 0x68) - Accéléromètre & Inclinométrie Respiratoire
+ *     - IMU Biologique  : MPU6050 (I2C 0x68) - Accéléromètre & Détection de Chute (> 2.5g)
  *     - Écran Local     : OLED SSD1306 0.96" 128x64 (I2C 0x3C)
  *     - Bus I2C         : GPIO 21 (SDA) • GPIO 22 (SCL)
- *   Télémétrie Série UART (115200 bauds) :
- *     {"bpm":74,"resp":16,"spo2":98,"motion":1.02,"finger":true,"fall":false}
  * =========================================================================================
  */
 
 #include <Wire.h>
+#include <math.h>
+
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+
+#include "MAX30105.h"
+#include "spo2_algorithm.h"
 
 #define SDA_PIN 21
 #define SCL_PIN 22
-#define MAX_ADDR 0x57
-#define MPU_ADDR 0x68
-#define IGNORER_ERREURS 0
 
-#define SPO2_A 110.0f
-#define SPO2_B 25.0f
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_ADDR 0x3C
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+
+MAX30105 max30102;
+Adafruit_MPU6050 mpu;
+
+bool oledOK = false;
+bool maxOK = false;
+bool mpuOK = false;
+
+#define BUFFER_SIZE 100
+#define CALC_EVERY_N_SAMPLES 25
+
+uint32_t irBuffer[BUFFER_SIZE];
+uint32_t redBuffer[BUFFER_SIZE];
+
+int bufferIndex = 0;
+int samplesSinceCalc = 0;
+bool bufferFull = false;
+
+int32_t spo2 = 0;
+int8_t validSPO2 = 0;
+
+int32_t heartRate = 0;
+int8_t validHeartRate = 0;
+
+float bpm = 0;
+float oxygen = 0;
+
+uint32_t irValue = 0;
+bool fingerDetected = false;
+
+float ax = 0, ay = 0, az = 0;
+float gx = 0, gy = 0, gz = 0;
+float angleX = 0, angleY = 0, temperature = 0;
+float motionG = 1.0f;
 
 #define FALL_IMPACT_G 2.5f
-#define FALL_STILL_G 0.25f
-#define FALL_STILL_MS 1500
-#define FALL_WINDOW_MS 6000
-#define FALL_ALERT_MS 15000
+#define FALL_ALERT_MS 10000
+bool fallDetected = false;
+unsigned long fallAlertTime = 0;
 
-#define FALL_IDLE 0
-#define FALL_CHECK 1
-#define FALL_ALERT 2
+unsigned long lastOLED = 0;
+unsigned long lastMPU = 0;
+unsigned long lastSerial = 0;
 
-Adafruit_SSD1306 oled(128, 64, &Wire, -1);
-bool oledOk = false, ppgOk = false, mpuOk = false;
-
-const byte RATE_SIZE = 4;
-byte rates[RATE_SIZE];
-byte rateSpot = 0;
-int bpmAvg = 0;
-bool finger = false;
-uint32_t sampleIdx = 0, lastBeatIdx = 0;
-float fastV = 0, slowV = 0, env = 0;
-bool beatInit = false, beatHigh = false;
-
-float dcRed = 0, dcIr = 0, fRed = 0, fIr = 0;
-float sumSqRed = 0, sumSqIr = 0;
-uint16_t spoN = 0;
-bool spoInit = false, spoSkip = true;
-float spo2f = 0;
-int spo2 = 0;
-
-float angleFast = 0, angleSlow = 0;
-bool angleInit = false, breathHigh = false;
-unsigned long lastBreath = 0;
-float intervals[4];
-byte intSpot = 0, intCount = 0;
-float respRate = 0;
-
-byte fallState = FALL_IDLE;
-float currentG = 1.0f;
-unsigned long tImpact = 0, tStill = 0, tAlert = 0, tFall = 0;
-unsigned long tMpu = 0, tOled = 0, tSerial = 0;
-
-bool writeReg(uint8_t addr, uint8_t reg, uint8_t val) {
-  Wire.beginTransmission(addr);
-  Wire.write(reg);
-  Wire.write(val);
-  return Wire.endTransmission() == 0;
-}
-
-bool readRegs(uint8_t addr, uint8_t reg, uint8_t *dst, uint8_t n) {
-  Wire.beginTransmission(addr);
-  Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom((uint8_t)addr, (size_t)n) != n) return false;
-  for (uint8_t i = 0; i < n; i++) dst[i] = Wire.read();
-  return true;
-}
-
-bool maxInit() {
-  uint8_t id;
-  if (!readRegs(MAX_ADDR, 0xFF, &id, 1)) return false;
-  writeReg(MAX_ADDR, 0x09, 0x40);
-  delay(100);
-  writeReg(MAX_ADDR, 0x04, 0);
-  writeReg(MAX_ADDR, 0x05, 0);
-  writeReg(MAX_ADDR, 0x06, 0);
-  writeReg(MAX_ADDR, 0x08, 0x1F);
-  writeReg(MAX_ADDR, 0x09, 0x03);
-  writeReg(MAX_ADDR, 0x0A, 0x27);
-  writeReg(MAX_ADDR, 0x0C, 0x3F);
-  writeReg(MAX_ADDR, 0x0D, 0x3F);
-  return true;
-}
-
-void resetHeart() {
-  bpmAvg = 0; lastBeatIdx = 0; rateSpot = 0; beatInit = false; beatHigh = false;
-  for (byte i = 0; i < RATE_SIZE; i++) rates[i] = 0;
-}
-
-void processSample(uint32_t ir) {
-  sampleIdx++;
-  finger = (ir > 50000);
-  if (!finger) { resetHeart(); return; }
-  if (!beatInit) {
-    fastV = slowV = ir; env = 0;
-    beatInit = true; beatHigh = false;
-    return;
-  }
-  fastV += 0.2f * (ir - fastV);
-  slowV += 0.02f * (ir - slowV);
-  float ac = fastV - slowV;
-  env = fmaxf(fabsf(ac), env * 0.995f);
-  float th = 0.5f * env;
-  if (!beatHigh && env > 30 && ac > th) {
-    uint32_t dt = (sampleIdx - lastBeatIdx) * 10;
-    if (lastBeatIdx == 0 || dt >= 300) {
-      beatHigh = true;
-      if (lastBeatIdx != 0 && dt <= 2000) {
-        float bpm = 60000.0f / dt;
-        rates[rateSpot++] = (byte)bpm;
-        rateSpot %= RATE_SIZE;
-        int sum = 0, n = 0;
-        for (byte i = 0; i < RATE_SIZE; i++) if (rates[i] > 0) { sum += rates[i]; n++; }
-        bpmAvg = sum / n;
-      }
-      lastBeatIdx = sampleIdx;
-    }
-  } else if (beatHigh && ac < 0) {
-    beatHigh = false;
-  }
-}
-
-void resetSpO2() {
-  spoInit = false; spoSkip = true;
-  sumSqRed = sumSqIr = 0; spoN = 0;
-  spo2f = 0; spo2 = 0;
-}
-
-void processSpO2(uint32_t red, uint32_t ir) {
-  if (!finger) { resetSpO2(); return; }
-  if (!spoInit) {
-    dcRed = fRed = red;
-    dcIr = fIr = ir;
-    spoInit = true;
-    return;
-  }
-  dcRed += 0.01f * (red - dcRed);
-  dcIr += 0.01f * (ir - dcIr);
-  fRed += 0.2f * (red - fRed);
-  fIr += 0.2f * (ir - fIr);
-  float acR = fRed - dcRed;
-  float acI = fIr - dcIr;
-  sumSqRed += acR * acR;
-  sumSqIr += acI * acI;
-  if (++spoN >= 300) {
-    if (spoSkip) {
-      spoSkip = false;
-    } else {
-      float rmsR = sqrtf(sumSqRed / spoN);
-      float rmsI = sqrtf(sumSqIr / spoN);
-      if (rmsR > 5 && rmsI > 5 && dcRed > 0 && dcIr > 0) {
-        float R = (rmsR / dcRed) / (rmsI / dcIr);
-        float s = SPO2_A - SPO2_B * R;
-        if (s >= 70.0f) {
-          if (s > 100.0f) s = 100.0f;
-          spo2f = (spo2f == 0) ? s : 0.7f * spo2f + 0.3f * s;
-          spo2 = (int)(spo2f + 0.5f);
-        }
-      }
-    }
-    sumSqRed = sumSqIr = 0; spoN = 0;
-  }
-}
-
-void updateHeart() {
-  uint8_t wr, rd;
-  if (!readRegs(MAX_ADDR, 0x04, &wr, 1) || !readRegs(MAX_ADDR, 0x06, &rd, 1)) return;
-  int n = (wr - rd) & 0x1F;
-  while (n-- > 0) {
-    uint8_t b[6];
-    if (!readRegs(MAX_ADDR, 0x07, b, 6)) return;
-    uint32_t red = (((uint32_t)b[0] << 16) | ((uint32_t)b[1] << 8) | b[2]) & 0x3FFFF;
-    uint32_t ir  = (((uint32_t)b[3] << 16) | ((uint32_t)b[4] << 8) | b[5]) & 0x3FFFF;
-    processSample(ir);
-    processSpO2(red, ir);
-  }
-  if (lastBeatIdx != 0 && (sampleIdx - lastBeatIdx) * 10 > 5000) bpmAvg = 0;
-}
-
-bool mpuInit() {
-  bool ok = writeReg(MPU_ADDR, 0x6B, 0x00);
-  writeReg(MPU_ADDR, 0x1C, 0x10);
-  return ok;
-}
-
-bool mpuReadAngle(float &angle) {
-  uint8_t b[6];
-  if (!readRegs(MPU_ADDR, 0x3B, b, 6)) return false;
-  int16_t ay = (int16_t)((b[2] << 8) | b[3]);
-  int16_t az = (int16_t)((b[4] << 8) | b[5]);
-  angle = atan2((float)ay, (float)az) * 180.0f / PI;
-  return true;
-}
-
-void updateBreathing() {
-  float a;
-  if (!mpuReadAngle(a)) return;
-  if (!angleInit) { angleFast = angleSlow = a; angleInit = true; }
-  angleFast += 0.15f * (a - angleFast);
-  angleSlow += 0.01f * (a - angleSlow);
-  float sig = angleFast - angleSlow;
-  const float TH = 0.15f;
-  unsigned long now = millis();
-  if (!breathHigh && sig > TH) {
-    breathHigh = true;
-    if (now - lastBreath > 1500) {
-      if (lastBreath != 0) {
-        intervals[intSpot] = (now - lastBreath) / 1000.0f;
-        intSpot = (intSpot + 1) % 4;
-        if (intCount < 4) intCount++;
-        float sum = 0;
-        for (byte i = 0; i < intCount; i++) sum += intervals[i];
-        respRate = 60.0f / (sum / intCount);
-      }
-      lastBreath = now;
-    }
-  } else if (breathHigh && sig < -TH) {
-    breathHigh = false;
-  }
-  if (lastBreath != 0 && now - lastBreath > 15000) {
-    respRate = 0; intCount = 0; lastBreath = 0;
-  }
-}
-
-bool mpuReadG(float &g) {
-  uint8_t b[6];
-  if (!readRegs(MPU_ADDR, 0x3B, b, 6)) return false;
-  int16_t ax = (int16_t)((b[0] << 8) | b[1]);
-  int16_t ay = (int16_t)((b[2] << 8) | b[3]);
-  int16_t az = (int16_t)((b[4] << 8) | b[5]);
-  g = sqrtf((float)ax * ax + (float)ay * ay + (float)az * az) / 4096.0f;
-  return true;
-}
-
-void updateFall() {
-  float g;
-  if (!mpuReadG(g)) return;
-  currentG = g;
-  unsigned long now = millis();
-  switch (fallState) {
-    case FALL_IDLE:
-      if (g > FALL_IMPACT_G) {
-        fallState = FALL_CHECK;
-        tImpact = now;
-        tStill = 0;
-      }
-      break;
-    case FALL_CHECK:
-      if (now - tImpact > FALL_WINDOW_MS) {
-        fallState = FALL_IDLE;
-        break;
-      }
-      if (now - tImpact < 500) break;
-      if (fabsf(g - 1.0f) < FALL_STILL_G) {
-        if (tStill == 0) tStill = now;
-        if (now - tStill >= FALL_STILL_MS) {
-          fallState = FALL_ALERT;
-          tAlert = now;
-          Serial.println("ALERTE : chute detectee !");
-        }
-      } else {
-        tStill = 0;
-      }
-      break;
-    case FALL_ALERT:
-      if (now - tAlert > FALL_ALERT_MS) fallState = FALL_IDLE;
-      break;
-  }
-}
-
-void updateOled() {
-  oled.clearDisplay();
-  if (fallState == FALL_ALERT) {
-    static bool blink = false;
-    blink = !blink;
-    oled.fillRect(0, 0, 128, 64, blink ? SSD1306_WHITE : SSD1306_BLACK);
-    oled.setTextColor(blink ? SSD1306_BLACK : SSD1306_WHITE);
-    oled.setTextSize(3);
-    oled.setCursor(10, 6);
-    oled.print("CHUTE!");
-    oled.setTextSize(1);
-    oled.setCursor(10, 40);
-    oled.print("Patient immobile");
-    oled.setCursor(10, 52);
-    oled.print("Verifier maintenant");
-    oled.display();
-    return;
-  }
-
-  oled.setTextColor(SSD1306_WHITE);
-  oled.setTextSize(1);
-  oled.setCursor(0, 0);
-  oled.print("Signes vitaux (demo)");
-
-  oled.setTextSize(2);
-  oled.setCursor(0, 14);
-  oled.print("FC ");
-  if (bpmAvg > 0) oled.print(bpmAvg); else oled.print("--");
-  oled.setTextSize(1);
-  oled.print(" bpm");
-
-  oled.setTextSize(2);
-  oled.setCursor(0, 34);
-  oled.print("SpO2 ");
-  if (spo2 > 0) oled.print(spo2); else oled.print("--");
-  oled.setTextSize(1);
-  oled.print(" %");
-
-  oled.setCursor(0, 56);
-  if (!finger) oled.print("Pose ta main");
-  oled.display();
-}
-
-void showError() {
-  Serial.println("Erreur capteur - verifie le cablage");
-  if (!oledOk) return;
-  oled.clearDisplay();
-  oled.setTextColor(SSD1306_WHITE);
-  oled.setTextSize(1);
-  oled.setCursor(0, 0);
-  oled.println("Erreur capteur :");
-  if (!ppgOk) oled.println("- MAX30102 absent");
-  if (!mpuOk) oled.println("- MPU6050 absent");
-  oled.display();
-}
+const unsigned long OLED_INTERVAL = 250;
+const unsigned long MPU_INTERVAL = 50;
+const unsigned long SERIAL_INTERVAL = 250;
 
 void setup() {
   Serial.begin(115200);
+  delay(1000);
+
   Wire.begin(SDA_PIN, SCL_PIN);
-  Wire.setClock(400000);
+  Wire.setClock(100000);
 
-  oledOk = oled.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-  ppgOk = maxInit();
-  mpuOk = mpuInit();
+  oledOK = display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
+  if (oledOK) {
+    display.clearDisplay();
+    display.setTextColor(SSD1306_WHITE);
+    display.setTextSize(1);
+    display.setCursor(0, 0);
+    display.println("HEALTH MONITOR");
+    display.println("Initializing...");
+    display.display();
+    Serial.println("OLED: OK");
+  } else {
+    Serial.println("OLED: ERROR");
+  }
 
-  if ((!oledOk || !ppgOk || !mpuOk) && !IGNORER_ERREURS) {
-    showError();
-    while (1) delay(100);
+  mpuOK = mpu.begin(0x68, &Wire);
+  if (mpuOK) {
+    mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
+    mpu.setGyroRange(MPU6050_RANGE_500_DEG);
+    mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+    Serial.println("MPU6050: OK");
+  } else {
+    Serial.println("MPU6050: ERROR");
+  }
+
+  maxOK = max30102.begin(Wire, I2C_SPEED_STANDARD);
+  if (maxOK) {
+    max30102.setup(60, 4, 2, 100, 411, 4096);
+    max30102.setPulseAmplitudeRed(0x2A);
+    max30102.setPulseAmplitudeIR(0x2A);
+    max30102.setPulseAmplitudeGreen(0);
+    Serial.println("MAX30102: OK");
+  } else {
+    Serial.println("MAX30102: ERROR");
+  }
+
+  Serial.println("SYSTEM INITIALIZED");
+  delay(500);
+}
+
+void readMAX30102() {
+  if (!maxOK) return;
+  max30102.check();
+
+  while (max30102.available()) {
+    uint32_t redVal = max30102.getRed();
+    uint32_t irVal = max30102.getIR();
+    max30102.nextSample();
+
+    irValue = irVal;
+    bool nowFinger = (irValue > 50000);
+
+    if (!nowFinger) {
+      fingerDetected = false;
+      bpm = 0;
+      oxygen = 0;
+      bufferIndex = 0;
+      samplesSinceCalc = 0;
+      bufferFull = false;
+      continue;
+    }
+
+    fingerDetected = true;
+    redBuffer[bufferIndex] = redVal;
+    irBuffer[bufferIndex] = irVal;
+    bufferIndex++;
+    samplesSinceCalc++;
+
+    if (bufferIndex >= BUFFER_SIZE) {
+      bufferIndex = 0;
+      bufferFull = true;
+    }
+
+    if (bufferFull && samplesSinceCalc >= CALC_EVERY_N_SAMPLES) {
+      samplesSinceCalc = 0;
+      uint32_t orderedIR[BUFFER_SIZE];
+      uint32_t orderedRed[BUFFER_SIZE];
+
+      for (int i = 0; i < BUFFER_SIZE; i++) {
+        int index = (bufferIndex + i) % BUFFER_SIZE;
+        orderedIR[i] = irBuffer[index];
+        orderedRed[i] = redBuffer[index];
+      }
+
+      maxim_heart_rate_and_oxygen_saturation(
+        orderedIR, BUFFER_SIZE, orderedRed,
+        &spo2, &validSPO2, &heartRate, &validHeartRate
+      );
+
+      if (validHeartRate && heartRate >= 40 && heartRate <= 200) bpm = heartRate;
+      if (validSPO2 && spo2 >= 70 && spo2 <= 100) oxygen = spo2;
+    }
   }
 }
 
-void loop() {
-  updateHeart();
+void readMPU6050() {
+  if (!mpuOK) return;
+  sensors_event_t a, g, temp;
+  mpu.getEvent(&a, &g, &temp);
 
-  if (millis() - tMpu >= 40) {
-    tMpu = millis();
-    updateBreathing();
+  ax = a.acceleration.x;
+  ay = a.acceleration.y;
+  az = a.acceleration.z;
+  gx = g.gyro.x;
+  gy = g.gyro.y;
+  gz = g.gyro.z;
+  temperature = temp.temperature;
+
+  angleX = atan2(ay, az) * 180.0 / PI;
+  angleY = atan2(-ax, sqrt(ay * ay + az * az)) * 180.0 / PI;
+  motionG = sqrt(ax * ax + ay * ay + az * az) / 9.80665f;
+
+  if (motionG >= FALL_IMPACT_G) {
+    fallDetected = true;
+    fallAlertTime = millis();
+  } else if (fallDetected && (millis() - fallAlertTime >= FALL_ALERT_MS)) {
+    fallDetected = false;
+  }
+}
+
+void updateOLED() {
+  if (!oledOK) return;
+  display.clearDisplay();
+
+  if (fallDetected) {
+    static bool blink = false;
+    blink = !blink;
+    display.fillRect(0, 0, 128, 64, blink ? SSD1306_WHITE : SSD1306_BLACK);
+    display.setTextColor(blink ? SSD1306_BLACK : SSD1306_WHITE);
+    display.setTextSize(3);
+    display.setCursor(10, 8);
+    display.print("CHUTE!");
+    display.setTextSize(1);
+    display.setCursor(10, 42);
+    display.print("Impact: ");
+    display.print(motionG, 2);
+    display.print(" g");
+    display.display();
+    display.setTextColor(SSD1306_WHITE);
+    return;
   }
 
-  if (millis() - tFall >= 10) {
-    tFall = millis();
-    updateFall();
-  }
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.println("HEALTH MONITOR");
+  display.drawLine(0, 10, 127, 10, SSD1306_WHITE);
 
-  if (oledOk && millis() - tOled >= 500) {
-    tOled = millis();
-    updateOled();
-  }
+  display.setCursor(0, 13);
+  display.print("BPM: ");
+  if (fingerDetected && bpm > 0) display.print(bpm, 0); else display.print("--");
+  display.print(" SpO2: ");
+  if (fingerDetected && oxygen > 0) display.print(oxygen, 0); else display.print("--");
+  display.println("%");
+  display.drawLine(0, 25, 127, 25, SSD1306_WHITE);
 
-  // --- TÉLÉMÉTRIE SÉRIE UART VERS DASHBOARD WEB ---
-  if (millis() - tSerial >= 100) {
-    tSerial = millis();
-    Serial.print("{\\"bpm\\":");
-    Serial.print(finger ? bpmAvg : 0);
-    Serial.print(",\\"resp\\":");
-    Serial.print((int)respRate);
-    Serial.print(",\\"spo2\\":");
-    Serial.print(spo2);
-    Serial.print(",\\"motion\\":");
-    Serial.print(currentG, 2);
-    Serial.print(",\\"finger\\":");
-    Serial.print(finger ? "true" : "false");
-    Serial.print(",\\"fall\\":");
-    Serial.print(fallState == FALL_ALERT ? "true" : "false");
-    Serial.println("}");
-  }
-}`;
+  display.setCursor(0, 29);
+  display.print("G:"); display.print(motionG, 2);
+  display.print(" T:"); display.print(temperature, 1);
+  display.setCursor(0, 39);
+  display.print("AX:"); display.print(ax, 1);
+  display.print(" AY:"); display.print(ay, 1);
+  display.setCursor(0, 50);
+  display.print("Angle X:"); display.print(angleX, 0);
+  display.print(" Y:"); display.print(angleY, 0);
+  display.display();
+}
 
-const SNIPPET_TELEMETRY = `// --- TÉLÉMÉTRIE WEB SÉRIE (À COLLER À LA FIN DE void loop()) ---
-static unsigned long tSerial = 0;
-if (millis() - tSerial >= 100) {
-  tSerial = millis();
-  Serial.print("{\\"bpm\\":"); Serial.print(finger ? bpmAvg : 0);
-  Serial.print(",\\"resp\\":"); Serial.print((int)respRate);
-  Serial.print(",\\"spo2\\":"); Serial.print(spo2);
-  Serial.print(",\\"motion\\":1.0");
-  Serial.print(",\\"finger\\":"); Serial.print(finger ? "true" : "false");
-  Serial.print(",\\"fall\\":"); Serial.print(fallState == FALL_ALERT ? "true" : "false");
+void printSerial() {
+  Serial.print("{\\"bpm\\":"); Serial.print(fingerDetected ? (int)bpm : 0);
+  Serial.print(",\\"spo2\\":"); Serial.print(fingerDetected ? (int)oxygen : 0);
+  Serial.print(",\\"motion\\":"); Serial.print(motionG, 2);
+  Serial.print(",\\"finger\\":"); Serial.print(fingerDetected ? "true" : "false");
+  Serial.print(",\\"fall\\":"); Serial.print(fallDetected ? "true" : "false");
+  Serial.print(",\\"temp\\":"); Serial.print(temperature, 1);
   Serial.println("}");
+}
+
+void loop() {
+  readMAX30102();
+
+  if (millis() - lastMPU >= MPU_INTERVAL) {
+    lastMPU = millis();
+    readMPU6050();
+  }
+
+  if (millis() - lastOLED >= OLED_INTERVAL) {
+    lastOLED = millis();
+    updateOLED();
+  }
+
+  if (millis() - lastSerial >= SERIAL_INTERVAL) {
+    lastSerial = millis();
+    printSerial();
+  }
 }`;
+
+const SNIPPET_TELEMETRY = `// --- TÉLÉMÉTRIE WEB SÉRIE (OPTIONNEL : LE SITE LIT AUSSI VOTRE FORMAT ACTUEL) ---
+Serial.print("{\\"bpm\\":"); Serial.print(fingerDetected ? (int)bpm : 0);
+Serial.print(",\\"spo2\\":"); Serial.print(fingerDetected ? (int)oxygen : 0);
+Serial.print(",\\"motion\\":"); Serial.print(sqrt(ax*ax + ay*ay + az*az) / 9.80665f, 2);
+Serial.print(",\\"finger\\":"); Serial.print(fingerDetected ? "true" : "false");
+Serial.print(",\\"fall\\":"); Serial.print((sqrt(ax*ax + ay*ay + az*az) / 9.80665f) >= 2.5f ? "true" : "false");
+Serial.println("}");`;
 
 export const HardwareSpecsModal: React.FC<HardwareSpecsModalProps> = ({ isOpen, onClose }) => {
   const [modalTab, setModalTab] = useState<'SCHEMATIC' | 'ARDUINO_CODE' | 'USB_CONNECT'>('SCHEMATIC');
@@ -668,7 +551,7 @@ export const HardwareSpecsModal: React.FC<HardwareSpecsModalProps> = ({ isOpen, 
                   <pre>{SNIPPET_TELEMETRY}</pre>
                 </div>
                 <p className="text-[10px] text-slate-400 italic">
-                  * Ces 8 lignes utilisent directement vos variables existantes (<code className="text-slate-300">bpmAvg</code>, <code className="text-slate-300">spo2</code>, <code className="text-slate-300">respRate</code>, <code className="text-slate-300">finger</code>, <code className="text-slate-300">fallState</code>) sans ralentir le microcontrôleur.
+                  * Compatible directement avec votre format Série actuel (<code>IR / Finger / BPM / SpO2 / ACC X Y Z</code>) sans modification, ou avec cette trame JSON pour un rafraîchissement instantané.
                 </p>
               </div>
 
@@ -698,8 +581,9 @@ export const HardwareSpecsModal: React.FC<HardwareSpecsModalProps> = ({ isOpen, 
 
               <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400 space-y-1">
                 <strong className="text-slate-200">Bibliothèques Arduino requises :</strong>
-                <div>1. <code>Adafruit SSD1306</code> + <code>Adafruit GFX Library</code> (Gestionnaire de bibliothèques Arduino)</div>
-                <div className="text-[10px] text-emerald-400 font-semibold">* Le pilote MAX30102 et MPU6050 fonctionne directement via registres I2C natifs (Wire.h), sans bibliothèque externe supplémentaire requise !</div>
+                <div>1. <code>SparkFun MAX3010x Pulse and Proximity Sensor Library</code> (<code>MAX30105.h</code> &amp; <code>spo2_algorithm.h</code>)</div>
+                <div>2. <code>Adafruit MPU6050</code> + <code>Adafruit Unified Sensor</code></div>
+                <div>3. <code>Adafruit SSD1306</code> + <code>Adafruit GFX Library</code></div>
               </div>
             </div>
           )}

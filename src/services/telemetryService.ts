@@ -16,11 +16,29 @@ export interface TelemetryFrame {
   ir?: number;
   red?: number;
   temp?: number;
+  angleX?: number;
+  angleY?: number;
 }
 
 export type ConnectionMode = 'SIMULATED' | 'WEB_SERIAL' | 'WEBSOCKET';
 
 export type ConnectionStatus = 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'ERROR';
+
+interface SerialBlockBuffer {
+  hasData: boolean;
+  ir?: number;
+  finger?: boolean;
+  bpm?: number;
+  spo2?: number;
+  resp?: number;
+  ax?: number;
+  ay?: number;
+  az?: number;
+  angleX?: number;
+  angleY?: number;
+  temp?: number;
+  fallAlert?: boolean;
+}
 
 class TelemetryService {
   private mode: ConnectionMode = 'SIMULATED';
@@ -32,6 +50,16 @@ class TelemetryService {
   private statusListeners: Array<(status: ConnectionStatus, mode: ConnectionMode, details?: string) => void> = [];
   private packetsReceived = 0;
   private lastPacketTime = 0;
+  private lastFrame: TelemetryFrame = {
+    bpm: 0,
+    resp: 16,
+    motion: 1.0,
+    finger: false,
+    fallAlert: false,
+    spo2: 0
+  };
+  private blockBuf: SerialBlockBuffer = { hasData: false };
+  private inBlockMode = false;
 
   // Check if Web Serial API is supported in the current browser
   public isSerialSupported(): boolean {
@@ -90,6 +118,8 @@ class TelemetryService {
     }
 
     try {
+      this.blockBuf = { hasData: false };
+      this.inBlockMode = false;
       this.notifyStatus('CONNECTING', 'WEB_SERIAL', 'Sélection du port série...');
       const serial = (navigator as any).serial;
       this.serialPort = await serial.requestPort();
@@ -104,6 +134,208 @@ class TelemetryService {
       console.warn('Erreur connexion port série:', err);
       this.notifyStatus('ERROR', 'SIMULATED', err.message || 'Connexion annulée');
       return false;
+    }
+  }
+
+  /**
+   * Flush accumulated multi-line Serial Monitor block (e.g. ESP32 printSerial()) into a single TelemetryFrame
+   */
+  private flushBlockBuffer(): void {
+    if (!this.blockBuf.hasData) return;
+
+    const finger = typeof this.blockBuf.finger === 'boolean'
+      ? this.blockBuf.finger
+      : typeof this.blockBuf.ir === 'number'
+      ? this.blockBuf.ir > 50000
+      : (this.blockBuf.bpm ?? 0) > 0;
+
+    let motion = this.lastFrame.motion || 1.0;
+    if (
+      typeof this.blockBuf.ax === 'number' &&
+      typeof this.blockBuf.ay === 'number' &&
+      typeof this.blockBuf.az === 'number'
+    ) {
+      const mag = Math.sqrt(
+        this.blockBuf.ax * this.blockBuf.ax +
+        this.blockBuf.ay * this.blockBuf.ay +
+        this.blockBuf.az * this.blockBuf.az
+      );
+      // Adafruit_MPU6050 reports m/s² (~9.81 at 1g)
+      motion = Number((mag / 9.80665).toFixed(2));
+    }
+
+    const bpm = finger ? (this.blockBuf.bpm ?? this.lastFrame.bpm) : 0;
+    const spo2 = finger ? (this.blockBuf.spo2 ?? this.lastFrame.spo2 ?? 0) : 0;
+    const resp = this.blockBuf.resp ?? this.lastFrame.resp ?? 16;
+    const fallAlert = Boolean(this.blockBuf.fallAlert || motion >= 2.5);
+
+    const frame: TelemetryFrame = {
+      bpm,
+      resp,
+      motion,
+      finger,
+      fallAlert,
+      spo2,
+      ir: this.blockBuf.ir,
+      temp: this.blockBuf.temp,
+      angleX: this.blockBuf.angleX,
+      angleY: this.blockBuf.angleY
+    };
+
+    this.lastFrame = frame;
+    this.blockBuf = { hasData: false };
+    this.notifyFrame(frame);
+  }
+
+  /**
+   * Parse a single serial line (JSON, multi-line ESP32 printSerial() block, or plain-text fallback)
+   */
+  public processSerialLine(rawLine: string): void {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return;
+
+    // A. Single-line JSON telemetry
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed.bpm === 'number') {
+          const motion = typeof parsed.motion === 'number' ? Number(parsed.motion.toFixed(2)) : 1.0;
+          const finger = typeof parsed.finger === 'boolean' ? parsed.finger : parsed.bpm > 0;
+          const frame: TelemetryFrame = {
+            bpm: Math.round(parsed.bpm),
+            resp: typeof parsed.resp === 'number' ? Math.round(parsed.resp) : (this.lastFrame.resp || 16),
+            motion,
+            finger,
+            fallAlert: Boolean(parsed.fallAlert ?? parsed.fall ?? (motion >= 2.5)),
+            spo2: typeof parsed.spo2 === 'number' ? Math.round(parsed.spo2) : undefined,
+            ir: typeof parsed.ir === 'number' ? parsed.ir : undefined,
+            red: typeof parsed.red === 'number' ? parsed.red : undefined,
+            temp: typeof parsed.temp === 'number' ? parsed.temp : undefined
+          };
+          this.lastFrame = frame;
+          this.blockBuf = { hasData: false };
+          this.notifyFrame(frame);
+        }
+      } catch {
+        // Ignore malformed JSON line chunks
+      }
+      return;
+    }
+
+    // B. Multi-line block delimiter (e.g. "---------------------------")
+    if (/^-{5,}$/.test(trimmed)) {
+      this.inBlockMode = true;
+      if (this.blockBuf.hasData) {
+        this.flushBlockBuffer();
+      }
+      this.blockBuf = { hasData: false };
+      return;
+    }
+
+    // C. Explicit fall alert text (e.g. "ALERTE : chute detectee !")
+    if (trimmed.toUpperCase().includes('CHUTE')) {
+      const alertFrame: TelemetryFrame = {
+        ...this.lastFrame,
+        motion: Math.max(this.lastFrame.motion || 1.0, 2.8),
+        fallAlert: true
+      };
+      this.lastFrame = alertFrame;
+      this.notifyFrame(alertFrame);
+      return;
+    }
+
+    // D. Hardware init/error lines
+    if (trimmed.toUpperCase().includes('ERREUR') || /^(OLED|MPU6050|MAX30102):\s*ERROR/i.test(trimmed)) {
+      console.warn('[ESP32 Hardware Warning]:', trimmed);
+      this.notifyStatus('CONNECTED', 'WEB_SERIAL', `Alerte Matérielle: ${trimmed}`);
+      return;
+    }
+
+    // E. Multi-line key-value fields (matching printSerial() output)
+    let m: RegExpMatchArray | null;
+    if ((m = trimmed.match(/^IR\s*[:=]\s*([0-9.]+)/i))) {
+      this.blockBuf.ir = parseFloat(m[1]);
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^Finger\s*[:=]\s*(YES|NO|TRUE|FALSE|1|0)/i))) {
+      this.blockBuf.finger = ['YES', 'TRUE', '1'].includes(m[1].toUpperCase());
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^BPM\s*[:=]\s*([0-9.]+)/i))) {
+      this.blockBuf.bpm = Math.round(parseFloat(m[1]));
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^SpO2\s*[:=]\s*([0-9.]+)/i))) {
+      this.blockBuf.spo2 = Math.round(parseFloat(m[1]));
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^RESP\s*[:=]\s*([0-9.]+)/i))) {
+      this.blockBuf.resp = Math.round(parseFloat(m[1]));
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^ACC\s*X\s*[:=]\s*(-?[0-9.]+)/i))) {
+      this.blockBuf.ax = parseFloat(m[1]);
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^ACC\s*Y\s*[:=]\s*(-?[0-9.]+)/i))) {
+      this.blockBuf.ay = parseFloat(m[1]);
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^ACC\s*Z\s*[:=]\s*(-?[0-9.]+)/i))) {
+      this.blockBuf.az = parseFloat(m[1]);
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^ANGLE\s*X\s*[:=]\s*(-?[0-9.]+)/i))) {
+      this.blockBuf.angleX = parseFloat(m[1]);
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^ANGLE\s*Y\s*[:=]\s*(-?[0-9.]+)/i))) {
+      this.blockBuf.angleY = parseFloat(m[1]);
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^FALL\s*[:=]\s*(YES|NO|TRUE|FALSE|1|0)/i))) {
+      this.blockBuf.fallAlert = ['YES', 'TRUE', '1'].includes(m[1].toUpperCase());
+      this.blockBuf.hasData = true;
+      return;
+    }
+    if ((m = trimmed.match(/^TEMP\s*[:=]\s*(-?[0-9.]+)/i))) {
+      this.blockBuf.temp = parseFloat(m[1]);
+      this.blockBuf.hasData = true;
+      this.flushBlockBuffer();
+      return;
+    }
+
+    // F. Single-line plain-text fallback (only when not inside multi-line block mode)
+    if (!this.inBlockMode) {
+      const bpmMatch = trimmed.match(/(?:bpm|fc|pouls)\s*[:=]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+      const spo2Match = trimmed.match(/(?:spo2|ox|sat)\s*[:=]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+      const respMatch = trimmed.match(/(?:resp|fr|cpm)\s*[:=]?\s*([0-9]+(?:\.[0-9]+)?)/i);
+
+      if (bpmMatch || spo2Match || respMatch) {
+        const bpmVal = bpmMatch ? Math.round(parseFloat(bpmMatch[1])) : this.lastFrame.bpm;
+        const spo2Val = spo2Match ? Math.round(parseFloat(spo2Match[1])) : this.lastFrame.spo2;
+        const respVal = respMatch ? Math.round(parseFloat(respMatch[1])) : (this.lastFrame.resp || 16);
+        const frame: TelemetryFrame = {
+          bpm: bpmVal,
+          resp: respVal,
+          motion: this.lastFrame.motion || 1.0,
+          finger: bpmVal > 0,
+          fallAlert: false,
+          spo2: spo2Val
+        };
+        this.lastFrame = frame;
+        this.notifyFrame(frame);
+      }
     }
   }
 
@@ -130,57 +362,7 @@ class TelemetryService {
           buffer = lines.pop() || '';
 
           for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-              try {
-                const parsed = JSON.parse(trimmed);
-                if (typeof parsed.bpm === 'number') {
-                  this.notifyFrame({
-                    bpm: parsed.bpm,
-                    resp: parsed.resp ?? 16,
-                    motion: parsed.motion ?? 1.0,
-                    finger: parsed.finger !== false,
-                    fallAlert: parsed.fallAlert ?? parsed.fall ?? false,
-                    spo2: typeof parsed.spo2 === 'number' ? parsed.spo2 : undefined,
-                    ir: parsed.ir,
-                    red: parsed.red
-                  });
-                }
-              } catch {
-                // Ignore malformed JSON line chunks
-              }
-            } else if (trimmed.toUpperCase().includes('CHUTE')) {
-              // Direct fallback for plain-text alert: "ALERTE : chute detectee !"
-              this.notifyFrame({
-                bpm: 85,
-                resp: 22,
-                motion: 2.8,
-                finger: true,
-                fallAlert: true
-              });
-            } else if (trimmed.toUpperCase().includes('ERREUR')) {
-              console.warn('[ESP32 Hardware Warning]:', trimmed);
-              this.notifyStatus('CONNECTED', 'WEB_SERIAL', `Alerte Matérielle: ${trimmed}`);
-            } else {
-              // Plain-text telemetry fallback (e.g. "FC: 72, SpO2: 98%" or "BPM: 70")
-              const bpmMatch = trimmed.match(/(?:bpm|fc|pouls)\s*[:=]?\s*(\d+)/i);
-              const spo2Match = trimmed.match(/(?:spo2|ox|sat)\s*[:=]?\s*(\d+)/i);
-              const respMatch = trimmed.match(/(?:resp|fr|cpm)\s*[:=]?\s*(\d+)/i);
-              
-              if (bpmMatch || spo2Match || respMatch) {
-                const bpmVal = bpmMatch ? parseInt(bpmMatch[1], 10) : 75;
-                const spo2Val = spo2Match ? parseInt(spo2Match[1], 10) : undefined;
-                const respVal = respMatch ? parseInt(respMatch[1], 10) : 16;
-                this.notifyFrame({
-                  bpm: bpmVal,
-                  resp: respVal,
-                  motion: 1.0,
-                  finger: bpmVal > 0,
-                  fallAlert: false,
-                  spo2: spo2Val
-                });
-              }
-            }
+            this.processSerialLine(line);
           }
         }
       }
@@ -242,6 +424,8 @@ class TelemetryService {
       try { this.socket.close(); } catch {}
       this.socket = null;
     }
+    this.blockBuf = { hasData: false };
+    this.inBlockMode = false;
     this.notifyStatus('DISCONNECTED', 'SIMULATED', 'Simulation locale active');
   }
 }

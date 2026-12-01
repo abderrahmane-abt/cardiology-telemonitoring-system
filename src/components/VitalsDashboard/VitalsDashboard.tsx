@@ -17,6 +17,7 @@ interface VitalsDashboardProps {
   onUpdateFinger: (val: boolean) => void;
   onUpdateSpo2?: (val: number) => void;
   onTriggerEmergencyAlert: (reason: string) => void;
+  openPatientSettings?: () => void;
 }
 
 export const VitalsDashboard: React.FC<VitalsDashboardProps> = ({
@@ -29,7 +30,8 @@ export const VitalsDashboard: React.FC<VitalsDashboardProps> = ({
   onUpdateMotion,
   onUpdateFinger,
   onUpdateSpo2,
-  onTriggerEmergencyAlert
+  onTriggerEmergencyAlert,
+  openPatientSettings
 }) => {
   return (
     <div className="space-y-6 animate-fadeIn pb-16 relative">
@@ -70,6 +72,7 @@ export const VitalsDashboard: React.FC<VitalsDashboardProps> = ({
         onUpdateFinger={onUpdateFinger}
         onUpdateSpo2={onUpdateSpo2}
         onTriggerEmergencyAlert={onTriggerEmergencyAlert}
+        openPatientSettings={openPatientSettings}
       />
     </div>
   );

@@ -10,7 +10,8 @@ import {
   Radio, 
   Activity,
   Flame,
-  AlertTriangle
+  AlertTriangle,
+  Settings
 } from 'lucide-react';
 import type { VitalSigns, PatientProfile } from '../../../types/medical';
 import { Heart3DCanvas } from '../Heart3DCanvas';
@@ -28,6 +29,7 @@ interface IcuCockpitLayoutProps {
   onUpdateFinger: (finger: boolean) => void;
   onUpdateSpo2?: (spo2: number) => void;
   onTriggerEmergencyAlert: (reason: string) => void;
+  openPatientSettings?: () => void;
 }
 
 export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
@@ -40,10 +42,11 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
   onUpdateMotion,
   onUpdateFinger,
   onUpdateSpo2,
-  onTriggerEmergencyAlert
+  onTriggerEmergencyAlert,
+  openPatientSettings
 }) => {
   const bpm = vitals.finger && vitals.bpm > 0 ? vitals.bpm : 0;
-  const spo2 = vitals.finger && typeof vitals.spo2 === 'number' && vitals.spo2 > 0 ? vitals.spo2 : 98;
+  const spo2 = vitals.finger && typeof vitals.spo2 === 'number' && vitals.spo2 > 0 ? vitals.spo2 : 0;
   const motion = vitals.motion;
   const isFall = vitals.fallAlert || vitals.status === 'CHUTE_DETECTEE' || motion >= 2.5 || isAlarmActive;
 
@@ -85,16 +88,29 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
           </p>
         </div>
 
-        {/* Patient Identity Pill */}
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 w-fit">
+        {/* Patient Identity Pill (Clickable to edit patient info) */}
+        <button
+          type="button"
+          onClick={() => {
+            medicalAudio.playUiClick();
+            openPatientSettings?.();
+          }}
+          title="Modifier les informations du patient"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/60 hover:bg-slate-800/90 text-xs text-slate-300 w-fit transition cursor-pointer group"
+        >
           <span className="font-bold text-white">{patient.prenom} {patient.nom}</span>
           <span className="text-slate-500">•</span>
           <span>{patient.age} ans</span>
-          <span className="text-slate-500">•</span>
-          <span className="text-pink-400 font-bold">{patient.semainesAmenorrhee ?? 26} SA</span>
+          {patient.isPregnant && (
+            <>
+              <span className="text-slate-500">•</span>
+              <span className="text-pink-400 font-bold">{patient.semainesAmenorrhee ?? 26} SA</span>
+            </>
+          )}
           <span className="text-slate-500">•</span>
           <span className="text-rose-400 font-bold">{patient.groupeSanguin}</span>
-        </div>
+          <Settings className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-400 ml-1 transition" />
+        </button>
       </div>
       
       {/* 4 Core Hero Vitals Cards: Item 1 to Item 4 */}
@@ -123,7 +139,7 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             <div className="flex items-center justify-between my-4">
               <div className="flex items-baseline gap-2">
                 <span className="text-5xl xl:text-6xl font-black text-emerald-400 font-mono tracking-tight">
-                  {vitals.finger ? bpm : '--'}
+                  {vitals.finger && bpm > 0 ? bpm : '--'}
                 </span>
                 <span className="text-xs font-bold text-slate-400">BPM</span>
               </div>
@@ -155,6 +171,8 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             <span className={`font-bold flex items-center gap-1 ${
               !vitals.finger 
                 ? 'text-slate-500' 
+                : bpm <= 0
+                ? 'text-cyan-400 animate-pulse'
                 : bpm > 100 
                 ? 'text-rose-400' 
                 : bpm < 60 
@@ -164,6 +182,8 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
               {bpm > 100 && <Flame className="w-3.5 h-3.5" />}
               {!vitals.finger 
                 ? 'En attente doigt' 
+                : bpm <= 0
+                ? 'Calibration PPG...'
                 : bpm > 100 
                 ? 'Tachycardie' 
                 : bpm < 60 
@@ -196,7 +216,7 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             <div className="flex items-center justify-between my-4">
               <div className="flex items-baseline gap-2">
                 <span className="text-5xl xl:text-6xl font-black text-sky-400 font-mono tracking-tight">
-                  {vitals.finger ? spo2 : '--'}
+                  {vitals.finger && spo2 > 0 ? spo2 : '--'}
                 </span>
                 <span className="text-xs font-bold text-slate-400">%</span>
               </div>
@@ -228,6 +248,8 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             <span className={`font-bold ${
               !vitals.finger 
                 ? 'text-slate-500' 
+                : spo2 <= 0
+                ? 'text-cyan-400 animate-pulse'
                 : spo2 < 90 
                 ? 'text-rose-400 font-extrabold animate-pulse' 
                 : spo2 < 95 
@@ -236,6 +258,8 @@ export const IcuCockpitLayout: React.FC<IcuCockpitLayoutProps> = ({
             }`}>
               {!vitals.finger 
                 ? 'En attente doigt' 
+                : spo2 <= 0
+                ? 'Calibration SpO2...'
                 : spo2 < 90 
                 ? 'Hypoxie Sévère' 
                 : spo2 < 95 

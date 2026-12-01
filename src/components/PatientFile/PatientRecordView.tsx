@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   User, 
   Baby, 
@@ -17,7 +17,7 @@ import {
   Stethoscope,
   ShieldCheck
 } from 'lucide-react';
-import type { PatientProfile } from '../../types/medical';
+import type { BloodGroup, Gender, PatientProfile } from '../../types/medical';
 import { medicalAudio } from '../../utils/audio';
 import { UI_STYLES } from '../../types/themeStyles';
 import type { UIStyleId } from '../../types/themeStyles';
@@ -38,6 +38,14 @@ export const PatientRecordView: React.FC<PatientRecordViewProps> = ({
   const [newAntecedent, setNewAntecedent] = useState('');
   const [newTraitement, setNewTraitement] = useState('');
   const [saveSuccess, setSaveSuccess] = useState(false);
+
+  useEffect(() => {
+    setFormData({ ...patient });
+  }, [patient]);
+
+  const bloodGroups: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+  const sa = formData.semainesAmenorrhee || 26;
+  const trimesterLabel = sa <= 13 ? '1er Trimestre' : sa <= 27 ? '2ème Trimestre' : '3ème Trimestre';
 
   const styleConfig = UI_STYLES[currentStyle] || UI_STYLES.ICU_OBSIDIAN;
   const isLight = styleConfig.themeMode === 'light';
@@ -145,7 +153,7 @@ export const PatientRecordView: React.FC<PatientRecordViewProps> = ({
               <span>•</span>
               <span className="flex items-center space-x-1">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                <span>Née le {patient.dateNaissance}</span>
+                <span>{patient.genre === 'F' ? 'Née le' : 'Né le'} {patient.dateNaissance}</span>
               </span>
             </p>
           </div>
@@ -181,8 +189,113 @@ export const PatientRecordView: React.FC<PatientRecordViewProps> = ({
       {/* Main Grid Content (Bento Style) */}
       <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
-        {/* Left Column: Biometrics, BMI & Obstetric Status (2 cols) */}
+        {/* Left Column: Identity, Biometrics, BMI & Obstetric Status (2 cols) */}
         <div className="lg:col-span-2 space-y-6">
+
+          {isEditing && (
+            <div className={`${cardClass} rounded-3xl p-6 transition-all duration-300 border-indigo-500/40`}>
+              <div className={`flex items-center space-x-2.5 pb-4 border-b ${subtleBorder}`}>
+                <User className="w-5 h-5 text-indigo-400" />
+                <h3 className={`text-sm font-extrabold uppercase tracking-wider ${headingText}`}>
+                  Identité & Paramètres du Patient
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 text-xs">
+                <div>
+                  <label className={`block mb-1 ${subText}`}>Prénom</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.prenom}
+                    onChange={(e) => setFormData({ ...formData, prenom: e.target.value })}
+                    className={`w-full rounded-lg px-2.5 py-1.5 font-mono font-bold ${inputClass}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block mb-1 ${subText}`}>Nom</label>
+                  <input
+                    type="text"
+                    value={formData.nom}
+                    onChange={(e) => setFormData({ ...formData, nom: e.target.value })}
+                    className={`w-full rounded-lg px-2.5 py-1.5 font-mono font-bold ${inputClass}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block mb-1 ${subText}`}>ID Dossier</label>
+                  <input
+                    type="text"
+                    value={formData.id}
+                    onChange={(e) => setFormData({ ...formData, id: e.target.value })}
+                    className={`w-full rounded-lg px-2.5 py-1.5 font-mono ${inputClass}`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-xs">
+                <div>
+                  <label className={`block mb-1 ${subText}`}>Âge (ans)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={formData.age}
+                    onChange={(e) => setFormData({ ...formData, age: Number(e.target.value) })}
+                    className={`w-full rounded-lg px-2.5 py-1.5 font-mono font-bold ${inputClass}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block mb-1 ${subText}`}>Date de naissance</label>
+                  <input
+                    type="date"
+                    value={formData.dateNaissance}
+                    onChange={(e) => setFormData({ ...formData, dateNaissance: e.target.value })}
+                    className={`w-full rounded-lg px-2.5 py-1.5 font-mono ${inputClass}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block mb-1 ${subText}`}>Genre</label>
+                  <select
+                    value={formData.genre}
+                    onChange={(e) => {
+                      const nextGenre = e.target.value as Gender;
+                      setFormData({
+                        ...formData,
+                        genre: nextGenre,
+                        isPregnant: nextGenre === 'M' ? false : formData.isPregnant
+                      });
+                    }}
+                    className={`w-full rounded-lg px-2.5 py-1.5 font-mono ${inputClass}`}
+                  >
+                    <option value="F">Femme</option>
+                    <option value="M">Homme</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={`block mb-1 ${subText}`}>Groupe Sanguin</label>
+                  <select
+                    value={formData.groupeSanguin}
+                    onChange={(e) => setFormData({ ...formData, groupeSanguin: e.target.value as BloodGroup })}
+                    className={`w-full rounded-lg px-2.5 py-1.5 font-mono font-bold ${inputClass}`}
+                  >
+                    {bloodGroups.map((bg) => (
+                      <option key={bg} value={bg}>{bg}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-3 text-xs">
+                <label className={`block mb-1 ${subText}`}>Médecin Référent</label>
+                <input
+                  type="text"
+                  value={formData.medecinRef}
+                  onChange={(e) => setFormData({ ...formData, medecinRef: e.target.value })}
+                  className={`w-full rounded-lg px-2.5 py-1.5 font-mono ${inputClass}`}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Biometrics & BMI Card */}
           <div className={`${cardClass} rounded-3xl p-6 transition-all duration-300`}>
@@ -332,9 +445,9 @@ export const PatientRecordView: React.FC<PatientRecordViewProps> = ({
                     ) : (
                       <div className="mt-1 flex items-baseline space-x-2">
                         <span className="text-4xl font-mono font-black text-pink-500">
-                          {formData.semainesAmenorrhee || 26}
+                          {sa}
                         </span>
-                        <span className={`text-xs font-semibold ${subText}`}>SA (2ème Trimestre)</span>
+                        <span className={`text-xs font-semibold ${subText}`}>SA ({trimesterLabel})</span>
                       </div>
                     )}
                   </div>
@@ -491,7 +604,9 @@ export const PatientRecordView: React.FC<PatientRecordViewProps> = ({
 
             <div className="space-y-3.5 text-xs">
               <div>
-                <span className={`block mb-1 ${subText}`}>Téléphone de la patiente</span>
+                <span className={`block mb-1 ${subText}`}>
+                  {formData.genre === 'F' ? 'Téléphone de la patiente' : 'Téléphone du patient'}
+                </span>
                 {isEditing ? (
                   <input
                     type="text"

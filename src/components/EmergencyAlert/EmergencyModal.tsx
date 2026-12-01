@@ -11,13 +11,14 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { medicalAudio } from '../../utils/audio';
-import type { PatientProfile, VitalSigns } from '../../types/medical';
+import type { EmergencyContact, PatientProfile, VitalSigns } from '../../types/medical';
 
 interface EmergencyModalProps {
   isOpen: boolean;
   onClose: () => void;
   reason: string;
   patient: PatientProfile;
+  contacts?: EmergencyContact[];
   vitals: VitalSigns;
   soundEnabled: boolean;
   onConfirmEmergency: () => void;
@@ -28,6 +29,7 @@ export const EmergencyModal: React.FC<EmergencyModalProps> = ({
   onClose,
   reason,
   patient,
+  contacts,
   vitals,
   soundEnabled,
   onConfirmEmergency
@@ -95,11 +97,16 @@ export const EmergencyModal: React.FC<EmergencyModalProps> = ({
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (countdown / 15) * circumference;
 
+  const contactsSummary =
+    contacts && contacts.length > 0
+      ? contacts.slice(0, 3).map(c => c.nom).join(' • ')
+      : `SAMU (580) • ${patient.medecinRef}`;
+
   const emergencySmsText = `[URGENCE VITALE - CHUTE/SYNCOPE TÉLÉSURVEILLÉE]
-Patiente: ${patient.prenom} ${patient.nom} (${patient.age} ans - ${patient.isPregnant ? `${patient.semainesAmenorrhee} SA` : 'Non enceinte'})
+${patient.genre === 'F' ? 'Patiente' : 'Patient'}: ${patient.prenom} ${patient.nom} (${patient.age} ans - ${patient.isPregnant ? `${patient.semainesAmenorrhee} SA` : 'Suivi standard'})
 Constantes: FC ${vitals.bpm} BPM | FR ${vitals.resp} CPM | Accélération ${vitals.motion}g
-Adresse: ${patient.adresse} (GPS: 33.5731 N, 7.5898 W)
-SAMU 580 & Dr. Radi prévenus automatiquement.`;
+Adresse: ${patient.adresse}
+Secours: ${contactsSummary}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/95 backdrop-blur-xl animate-fadeIn">
@@ -219,8 +226,8 @@ SAMU 580 & Dr. Radi prévenus automatiquement.`;
             {/* Incident Summary Card */}
             <div className="bg-slate-900/95 rounded-2xl border border-slate-800 p-4 space-y-3 font-mono text-xs">
               <div className="flex justify-between border-b border-slate-800 pb-2">
-                <span className="text-slate-400">Patiente:</span>
-                <span className="text-white font-bold">{patient.prenom} {patient.nom} ({patient.age} ans - {patient.isPregnant ? `${patient.semainesAmenorrhee} SA` : 'Non enceinte'})</span>
+                <span className="text-slate-400">{patient.genre === 'F' ? 'Patiente:' : 'Patient:'}</span>
+                <span className="text-white font-bold">{patient.prenom} {patient.nom} ({patient.age} ans{patient.isPregnant ? ` - ${patient.semainesAmenorrhee} SA` : ''})</span>
               </div>
               <div className="flex justify-between border-b border-slate-800 pb-2">
                 <span className="text-slate-400">Constantes au moment du malaise:</span>
@@ -235,7 +242,7 @@ SAMU 580 & Dr. Radi prévenus automatiquement.`;
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Secours & Contacts :</span>
-                <span className="text-emerald-400 font-bold">SAMU (580) • Dr. Radi • Karim El Amrani</span>
+                <span className="text-emerald-400 font-bold">{contactsSummary}</span>
               </div>
             </div>
 

@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { TopNavbar } from './components/TopNavbar';
 import { VitalsDashboard } from './components/VitalsDashboard/VitalsDashboard';
 import { PatientRecordView } from './components/PatientFile/PatientRecordView';
+import { PatientSettingsModal } from './components/PatientFile/PatientSettingsModal';
 import { HistoryCalendarView } from './components/History/HistoryCalendarView';
 import { EmergencySosView } from './components/EmergencyAlert/EmergencySosView';
 import { EmergencyModal } from './components/EmergencyAlert/EmergencyModal';
@@ -57,6 +58,8 @@ export const App: React.FC = () => {
   const [isEmergencyModalOpen, setIsEmergencyModalOpen] = useState(false);
   const [emergencyReason, setEmergencyReason] = useState('');
   const [isHardwareModalOpen, setIsHardwareModalOpen] = useState(false);
+  const [isPatientSettingsOpen, setIsPatientSettingsOpen] = useState(false);
+  const lastAutoAlertRef = useRef<number>(0);
 
   // Patient Profile state (persisted in localStorage)
   const [patient, setPatient] = useState<PatientProfile>(() => {
@@ -115,14 +118,24 @@ export const App: React.FC = () => {
     const unsubFrame = telemetryService.subscribe((frame) => {
       setBpm(frame.bpm);
       setResp(frame.resp);
-      if (typeof frame.spo2 === 'number' && frame.spo2 > 0) {
+      if (typeof frame.spo2 === 'number') {
         setSpo2(frame.spo2);
+      } else if (!frame.finger) {
+        setSpo2(0);
       }
       setMotion(frame.motion);
       setFinger(frame.finger);
       setPacketsCount(telemetryService.getPacketsCount());
-      if (frame.fallAlert) {
-        triggerEmergencyAlert('Alerte chute / syncope détectée par le capteur ESP32');
+      if (frame.fallAlert || frame.motion >= 2.5) {
+        const now = Date.now();
+        if (now - lastAutoAlertRef.current > 5000) {
+          lastAutoAlertRef.current = now;
+          triggerEmergencyAlert(
+            frame.motion >= 2.5
+              ? `Choc / Chute détectée par MPU6050 (${frame.motion.toFixed(2)} g)`
+              : 'Alerte chute / syncope détectée par le capteur ESP32'
+          );
+        }
       }
     });
 
@@ -139,8 +152,9 @@ export const App: React.FC = () => {
 
   // Compute Clinical Vital Status (Detecting Malaise Vagal / Lipothymie / Chute / Tachycardie)
   const status: VitalStatus = useMemo(() => {
-    if (!finger) return 'DOIGT_NON_DETECTE';
     if (fallAlert || motion >= 2.5) return 'CHUTE_DETECTEE';
+    if (!finger) return 'DOIGT_NON_DETECTE';
+    if (bpm <= 0) return 'NORMAL';
     if (bpm < 48 || (bpm < 52 && resp < 11)) return 'MALAISE_IMMINENT';
     if (bpm > 100) return 'TACHYCARDIE';
     if (bpm < 60) return 'BRADYCARDIE';
@@ -207,7 +221,7 @@ export const App: React.FC = () => {
       status: 'CHUTE_DETECTEE',
       finger,
       anomalyDetected: true,
-      notes: `Alerte Malaise Syncope confirmée. SAMU 141 et Dr. Radi alertés.`
+      notes: `Alerte Malaise Syncope confirmée. SAMU et ${patient.medecinRef} alertés.`
     };
     const updated = [newRecord, ...records];
     setRecords(updated);
@@ -228,6 +242,7 @@ export const App: React.FC = () => {
         theme={theme}
         setTheme={setTheme}
         openHardwareModal={() => setIsHardwareModalOpen(true)}
+        openPatientSettings={() => setIsPatientSettingsOpen(true)}
         isAlarmActive={isEmergencyModalOpen || fallAlert}
         currentStyle={currentStyle}
         isCollapsed={isSidebarCollapsed}
@@ -244,6 +259,7 @@ export const App: React.FC = () => {
           isAlarmActive={isEmergencyModalOpen || fallAlert}
           onTriggerEmergency={() => triggerEmergencyAlert('Déclenchement manuel du test d\'urgence vitale')}
           openHardwareModal={() => setIsHardwareModalOpen(true)}
+          openPatientSettings={() => setIsPatientSettingsOpen(true)}
           currentStyle={currentStyle}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={toggleSidebar}
@@ -272,6 +288,7 @@ export const App: React.FC = () => {
               onUpdateFinger={setFinger}
               onUpdateSpo2={setSpo2}
               onTriggerEmergencyAlert={triggerEmergencyAlert}
+              openPatientSettings={() => setIsPatientSettingsOpen(true)}
             />
           )}
 
@@ -315,6 +332,7 @@ export const App: React.FC = () => {
         }}
         reason={emergencyReason}
         patient={patient}
+        contacts={contacts}
         vitals={vitals}
         soundEnabled={soundEnabled}
         onConfirmEmergency={handleConfirmEmergency}
@@ -324,6 +342,15 @@ export const App: React.FC = () => {
       <HardwareSpecsModal
         isOpen={isHardwareModalOpen}
         onClose={() => setIsHardwareModalOpen(false)}
+      />
+
+      {/* Patient Profile Quick Settings Modal */}
+      <PatientSettingsModal
+        isOpen={isPatientSettingsOpen}
+        onClose={() => setIsPatientSettingsOpen(false)}
+        patient={patient}
+        onSave={handleUpdatePatient}
+        onReset={() => handleUpdatePatient(initialPatient)}
       />
     </div>
   );

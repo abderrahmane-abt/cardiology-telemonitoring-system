@@ -10,7 +10,8 @@ import {
   Radio, 
   Heart,
   Menu,
-  PanelLeftClose
+  PanelLeftClose,
+  Settings
 } from 'lucide-react';
 import type { PatientProfile } from '../types/medical';
 import { medicalAudio, type HeartSoundMode } from '../utils/audio';
@@ -26,6 +27,7 @@ interface SidebarProps {
   theme: 'light' | 'dark';
   setTheme: React.Dispatch<React.SetStateAction<'light' | 'dark'>>;
   openHardwareModal: () => void;
+  openPatientSettings?: () => void;
   isAlarmActive: boolean;
   currentStyle?: UIStyleId;
   isCollapsed?: boolean;
@@ -39,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   soundEnabled,
   setSoundEnabled,
   openHardwareModal,
+  openPatientSettings,
   isAlarmActive,
   currentStyle = 'ICU_OBSIDIAN',
   isCollapsed: propIsCollapsed,
@@ -70,6 +73,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setActiveTab(tab);
   };
 
+  const patientInitials = `${(patient.prenom?.trim()[0] || 'P')}${(patient.nom?.trim()[0] || '')}`.toUpperCase();
+
   const navItems = [
     {
       id: 'DASHBOARD' as const,
@@ -81,7 +86,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'PATIENT' as const,
       label: 'Dossier Patient',
-      sublabel: `${patient.prenom} (26 SA)`,
+      sublabel: patient.isPregnant
+        ? `${patient.prenom} (${patient.semainesAmenorrhee ?? 26} SA)`
+        : `${patient.prenom} (${patient.age} ans)`,
       icon: User
     },
     {
@@ -314,12 +321,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Cpu className="w-4 h-4 text-cyan-500" />
             </button>
 
-            <div 
-              title={`${patient.prenom} ${patient.nom} (${patient.semainesAmenorrhee ?? 26} SA - ${patient.groupeSanguin})`}
+            <button
+              type="button"
+              onClick={() => {
+                medicalAudio.playUiClick();
+                openPatientSettings?.();
+              }}
+              title={`${patient.prenom} ${patient.nom} (${patient.isPregnant ? `${patient.semainesAmenorrhee ?? 26} SA - ` : `${patient.age} ans - `}${patient.groupeSanguin}) • Cliquer pour modifier`}
               className="w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-500 to-rose-400 flex items-center justify-center text-white text-xs font-bold shadow-xs cursor-pointer hover:scale-105 transition-transform"
             >
-              AE
-            </div>
+              {patientInitials}
+            </button>
 
             <button
               onClick={() => {
@@ -369,12 +381,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </button>
 
-            {/* Quick Patient Glance */}
-            <div className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${
-              isLight ? 'bg-white border-slate-200/80 shadow-xs' : 'bg-slate-900/60 border-slate-800'
-            }`}>
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-rose-400 flex items-center justify-center text-white text-xs font-bold shadow-xs">
-                AE
+            {/* Quick Patient Glance (Clickable to edit patient info) */}
+            <button
+              type="button"
+              onClick={() => {
+                medicalAudio.playUiClick();
+                openPatientSettings?.();
+              }}
+              title="Modifier les informations du patient"
+              className={`w-full p-2.5 rounded-xl border flex items-center gap-2.5 text-left transition cursor-pointer group ${
+                isLight
+                  ? 'bg-white border-slate-200/80 hover:border-indigo-400 shadow-xs'
+                  : 'bg-slate-900/60 border-slate-800 hover:border-indigo-500/60 hover:bg-slate-800/70'
+              }`}
+            >
+              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-rose-400 flex items-center justify-center text-white text-xs font-bold shadow-xs shrink-0">
+                {patientInitials}
               </div>
               <div className="flex-1 min-w-0">
                 <span className={`text-xs font-bold truncate block ${styleConfig.mainText}`}>
@@ -383,10 +405,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
                   <span>{patient.groupeSanguin}</span>
                   <span>•</span>
-                  <span className="text-amber-500 font-semibold">{patient.semainesAmenorrhee ?? 26} SA</span>
+                  <span className="text-amber-500 font-semibold">
+                    {patient.isPregnant ? `${patient.semainesAmenorrhee ?? 26} SA` : `${patient.age} ans`}
+                  </span>
                 </div>
               </div>
-            </div>
+              <Settings className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-400 shrink-0 transition" />
+            </button>
 
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5">
